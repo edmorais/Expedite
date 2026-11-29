@@ -2,7 +2,7 @@
 
 Expedite is a fast PDF and EPUB reader for Windows. It opens documents in tabs, shows two or three documents side by side, and remembers where you stopped. It shares its stack and its look with [Billy](https://github.com/edmorais/Billy).
 
-Status: draft for review. Nothing is built yet.
+Status: agreed. M0 (skeleton) is built.
 
 ## 1. Goals
 
@@ -32,7 +32,7 @@ Out of scope for the first version: a library or folder browser (that is Billy's
 | Session | Open panes, tabs and positions come back when Expedite starts. |
 | PDF annotations | Edited with PDF.js's editor (highlight, free text, ink, stamp/image). **Save** writes them into the original file; **Save a copy…** writes a new file. Closing a tab with unsaved annotations asks first. |
 | EPUB annotations | Highlights and notes are kept in Expedite's database, keyed to the book and stored as EPUB CFI ranges. The book file never changes. Export as Markdown. |
-| Look | Light, dark or follow Windows. Billy's six color themes and its font themes, including any installed font. |
+| Look | Light, dark or follow Windows. Billy's twelve color themes and its font themes, including any installed font. |
 | Pages in dark mode | A setting: keep original pages, invert PDF pages (with images kept as they are), or tint pages to the theme. EPUB text always uses the theme's page colors. |
 | File types | The installer registers `.pdf` and `.epub`. Settings can also register `.mobi`, `.azw3`, `.fb2`, `.fbz` and `.cbz`. Windows does not let an app make itself the default, so Settings has a button that opens the Windows Default apps page. |
 | Release | Per-user NSIS installer on GitHub Releases, built by GitHub Actions. The Tauri updater checks once a day and asks before installing. A setting turns this off. |
@@ -173,7 +173,7 @@ Books:
 ### 6.7 Themes
 
 - Mode: light, dark or follow Windows.
-- Color themes from Billy: Oak, Slate, Sage, Ink, Plum, Harbour. Each has a light and a dark palette. Expedite reuses Billy's `theme.svelte.ts` almost unchanged.
+- Color themes from Billy: Oak, Slate, Sage, Ink, Plum, Harbour, Dusk, Ember, Saffron, Olive, Indigo and Midnight. Each has a light and a dark palette. Expedite reuses Billy's `theme.svelte.ts` almost unchanged.
 - Font themes from Billy (bundled Inter, IBM Plex Sans, Source Sans 3, Literata, Fraunces), plus any installed font for the interface and for books.
 - Pages in dark mode (PDF): **Original**, **Invert** (a CSS filter on the page canvas that inverts lightness and keeps hue, with images re-inverted where PDF.js marks them), or **Theme tint** (page background and text mapped to the theme's colors). Books always use the theme's page colors, with an optional sepia page in light mode.
 

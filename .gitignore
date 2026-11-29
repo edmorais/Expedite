@@ -2,29 +2,37 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+*.lnk
 
 # Editors
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/
 *.swp
 *~
 
-# Dependencies and build output
+# Dependencies
 node_modules/
-dist/
-build/
-__pycache__/
-*.pyc
-.venv/
 
-# Logs
+# Build output and logs
+build/
+dist/
 *.log
 npm-debug.log*
+
+# SvelteKit and Vite
+.svelte-kit/
+vite.config.js.timestamp-*
+
+# Rust and Tauri
+src-tauri/target/
+src-tauri/gen/schemas/
 
 # Environment and secrets
 .env
 .env.*
 !.env.example
 
-# Claude Code local settings
+# Local Claude Code settings
 .claude/settings.local.json

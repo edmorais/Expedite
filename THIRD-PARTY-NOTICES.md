@@ -1,0 +1,26 @@
+# Third-party software in Expedite
+
+Expedite is released under the [MIT License](LICENSE). It includes and builds on the work below. Their full license texts are installed with Expedite, in its `licenses` folder, and are in this repository under [src-tauri/licenses](src-tauri/licenses).
+
+## Included in the app
+
+| Software | What Expedite uses it for | License |
+|---|---|---|
+| [Inter](https://github.com/rsms/inter) | The Clean type theme | SIL Open Font License 1.1 (`licenses/fonts/inter-OFL.txt`) |
+| [Literata](https://github.com/googlefonts/literata) | The Bookish type theme | SIL Open Font License 1.1 (`licenses/fonts/literata-OFL.txt`) |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans) | The Bookish type theme | SIL Open Font License 1.1 (`licenses/fonts/source-sans-3-OFL.txt`) |
+| [Fraunces](https://github.com/undercasetype/Fraunces) | The Editorial type theme | SIL Open Font License 1.1 (`licenses/fonts/fraunces-OFL.txt`) |
+| [IBM Plex Sans](https://github.com/IBM/plex) | The Editorial type theme | SIL Open Font License 1.1 (`licenses/fonts/ibm-plex-sans-OFL.txt`) |
+| [SQLite](https://sqlite.org), through rusqlite | Expedite's database | Public domain |
+
+The fonts are packaged by [Fontsource](https://fontsource.org).
+
+## Libraries Expedite is built with
+
+These are compiled into Expedite. Each is under a permissive license (MIT, Apache 2.0, or both):
+
+- [Tauri](https://tauri.app) and its opener and window-state plugins
+- [Svelte](https://svelte.dev) and [SvelteKit](https://svelte.dev/docs/kit)
+- [rusqlite](https://github.com/rusqlite/rusqlite), [serde](https://serde.rs) and [thiserror](https://github.com/dtolnay/thiserror)
+
+The complete list of Rust crates, with their licenses, is in `src-tauri/Cargo.lock`. The npm packages are in `package-lock.json`.

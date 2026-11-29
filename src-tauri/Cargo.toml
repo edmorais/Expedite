@@ -1,0 +1,37 @@
+[package]
+name = "expedite"
+version = "0.1.0"
+description = "A fast PDF and EPUB reader for Windows"
+authors = ["Eduardo Morais"]
+license = "MIT"
+repository = "https://github.com/edmorais/Expedite"
+edition = "2024"
+
+[lib]
+# The `_lib` suffix keeps the library's name apart from the binary's, which Windows needs.
+# See https://github.com/rust-lang/cargo/issues/8519
+name = "expedite_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+thiserror = "2"
+
+# Small and fast release builds. See https://tauri.app/concept/size/
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[dev-dependencies]
+tempfile = "3"
