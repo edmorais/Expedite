@@ -1,7 +1,7 @@
 <script lang="ts">
   // One e-book (EPUB, MOBI, AZW3, FB2, FBZ, CBZ), read with foliate-js and Expedite's toolbar,
   // contents, search, typography and progress bar. Reflowable books follow the theme's colors.
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { DocFile } from "#lib/documents.ts";
   import type { Position } from "#lib/layout.svelte.ts";
   import { inTauri } from "#lib/api.ts";
@@ -25,7 +25,7 @@
     type NoteColor,
   } from "./notes.ts";
   import { notify } from "#lib/notices.svelte.ts";
-  import { togglePresentation } from "#lib/layout.svelte.ts";
+  import { togglePresentation, type ViewPanels } from "#lib/layout.svelte.ts";
 
   let {
     file,
@@ -41,7 +41,13 @@
     onDriver,
     onSaver,
     presenting = false,
+    panels,
+    onPanels,
   }: {
+    /** Which side panels to open with, as the tab last had them. */
+    panels?: ViewPanels;
+    /** Called when side panels open or close, so they come back next time. */
+    onPanels?: (panels: ViewPanels) => void;
     /** Shown full screen, alone: the book's pages with nothing around them. */
     presenting?: boolean;
     /** Offers this view's Export notes to the app menu. Returns the withdrawal. */
@@ -76,9 +82,15 @@
   let marks: number[] = $state([]);
   let zoom = $state("fit-page");
 
-  let sidebarOpen = $state(false);
+  // Search results are not kept, so the sidebar comes back on the contents.
+  const startPanels = untrack(() => panels);
+  let sidebarOpen = $state(startPanels?.sidebar ?? false);
   let sidebarTab: "contents" | "results" = $state("contents");
-  let notesOpen = $state(false);
+  let notesOpen = $state(startPanels?.notes ?? false);
+  $effect(() => {
+    const now = { sidebar: sidebarOpen, section: "contents", notes: notesOpen };
+    untrack(() => onPanels?.(now));
+  });
   let toc: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);

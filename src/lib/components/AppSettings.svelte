@@ -21,7 +21,7 @@
     type ThemeSettings,
   } from "#lib/theme.svelte.ts";
   import { display, setTextSize, textSizes } from "#lib/display.svelte.ts";
-  import { pagePrefs, setPagePrefs, type DarkPdf } from "#lib/pages.svelte.ts";
+  import { pagePrefs, setPagePrefs, type BookPage, type DarkPdf } from "#lib/pages.svelte.ts";
   import { fileTypes, openDefaultApps, setFileType, type FileType } from "#lib/filetypes.ts";
   import { checkForUpdates, installUpdate, setAutoUpdates, updates } from "#lib/updates.svelte.ts";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -102,6 +102,12 @@
   }
 
   const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+  const bookPageOptions: { id: BookPage; label: string }[] = [
+    { id: "theme", label: "Theme colors" },
+    { id: "white", label: "White" },
+    { id: "sepia", label: "Sepia" },
+  ];
 
   const appearances: { id: Appearance; label: string }[] = [
     { id: "system", label: "Follow Windows" },
@@ -263,14 +269,19 @@
           </div>
           <p class="hint">{darkPdfOptions.find((o) => o.id === pagePrefs.darkPdf)?.hint} In light mode, PDF pages always keep their own colors.</p>
         </section>
-        <section>
-          <h3>Book pages in light mode</h3>
-          <div class="segmented" role="radiogroup" aria-label="Book pages in light mode">
-            <button role="radio" aria-checked={!pagePrefs.sepia} class:on={!pagePrefs.sepia} onclick={() => setPagePrefs({ sepia: false })}>Theme colors</button>
-            <button role="radio" aria-checked={pagePrefs.sepia} class:on={pagePrefs.sepia} onclick={() => setPagePrefs({ sepia: true })}>Sepia</button>
-          </div>
-          <p class="hint">In dark mode, books use the theme's dark colors. Fonts, spacing and columns are in each book's text menu.</p>
-        </section>
+        {#each [{ key: "lightBook", title: "Book pages in light mode" }, { key: "darkBook", title: "Book pages in dark mode" }] as const as row (row.key)}
+          <section>
+            <h3>{row.title}</h3>
+            <div class="segmented" role="radiogroup" aria-label={row.title}>
+              {#each bookPageOptions as o (o.id)}
+                <button role="radio" aria-checked={pagePrefs[row.key] === o.id} class:on={pagePrefs[row.key] === o.id} onclick={() => setPagePrefs({ [row.key]: o.id })}>
+                  {o.label}
+                </button>
+              {/each}
+            </div>
+          </section>
+        {/each}
+        <p class="hint note">White and sepia pages stay light in dark mode, for reading on paper-like pages at night. Fonts, spacing and columns are in each book's text menu.</p>
       {:else if page === "files"}
         <section>
           <h3>Open with Expedite</h3>
@@ -430,6 +441,10 @@
     margin: 6px 0 0;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .hint.note {
+    margin: 0 20px 18px;
   }
 
   .hint.inline {

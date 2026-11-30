@@ -5,7 +5,7 @@
 
 import { api } from "#lib/api.ts";
 import { currentPalette, theme } from "#lib/theme.svelte.ts";
-import { SEPIA, pagePrefs } from "#lib/pages.svelte.ts";
+import { bookPageColors } from "#lib/pages.svelte.ts";
 import literataNormal from "@fontsource-variable/literata/files/literata-latin-standard-normal.woff2?url";
 import literataItalic from "@fontsource-variable/literata/files/literata-latin-standard-italic.woff2?url";
 import sourceSansNormal from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url";
@@ -92,8 +92,10 @@ function fontFaces(): string {
 export function bookCSS(prefs: BookPrefs = bookPrefs): string {
   void theme.mode; // Recompute when the theme changes.
   const palette = currentPalette();
-  const sepia = theme.mode === "light" && pagePrefs.sepia;
-  const p = sepia ? { ...palette, fg: SEPIA.text, bg: SEPIA.page, accent: SEPIA.link } : palette;
+  // White or sepia pages stay light in dark mode too.
+  const own = bookPageColors();
+  const p = own ? { ...palette, fg: own.text, bg: own.page, accent: own.link } : palette;
+  const scheme = own ? "light" : theme.mode;
   const font =
     prefs.font === "book"
       ? ""
@@ -102,7 +104,7 @@ export function bookCSS(prefs: BookPrefs = bookPrefs): string {
 ${fontFaces()}
 @namespace epub "http://www.idpf.org/2007/ops";
 html {
-  color-scheme: ${theme.mode};
+  color-scheme: ${scheme};
   color: ${p.fg};
   background: ${p.bg};
   font-size: ${prefs.size}% !important;
@@ -135,8 +137,9 @@ aside[epub|type~="rearnote"] { display: none; }
 /** Footnote pop-ups show the note's text only, in the theme's colors. */
 export function footnoteCSS(): string {
   const p = currentPalette();
+  const own = bookPageColors();
   return `${bookCSS({ ...bookPrefs })}
-html { background: ${p.raised}; }
+html { background: ${own ? own.page : p.raised}; }
 aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="note"], aside[epub|type~="rearnote"] { display: block; }
 body { margin: 0 !important; }`;
 }

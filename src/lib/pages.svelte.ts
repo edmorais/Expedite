@@ -1,4 +1,4 @@
-// How pages look: PDF pages in dark mode, and book pages in light mode. Kept in the settings.
+// How pages look: PDF pages in dark mode, and book pages in each mode. Kept in the settings.
 
 import { api } from "./api.ts";
 import { currentPalette, theme } from "./theme.svelte.ts";
@@ -6,13 +6,16 @@ import { currentPalette, theme } from "./theme.svelte.ts";
 /** PDF pages in dark mode: as they are, inverted, or drawn in the theme's colors. */
 export type DarkPdf = "original" | "invert" | "theme";
 
+/** Book pages: in the theme's colors, or always white or sepia. */
+export type BookPage = "theme" | "white" | "sepia";
+
 export interface PagePrefs {
   darkPdf: DarkPdf;
-  /** Books in light mode get a sepia page instead of the theme's. */
-  sepia: boolean;
+  lightBook: BookPage;
+  darkBook: BookPage;
 }
 
-export const defaultPagePrefs: PagePrefs = { darkPdf: "theme", sepia: false };
+export const defaultPagePrefs: PagePrefs = { darkPdf: "theme", lightBook: "theme", darkBook: "theme" };
 
 export const pagePrefs = $state<PagePrefs>({ ...defaultPagePrefs });
 
@@ -25,7 +28,11 @@ export function setPagePrefs(change: Partial<PagePrefs>) {
 }
 
 export function initPagePrefs(saved: unknown) {
-  Object.assign(pagePrefs, defaultPagePrefs, (saved ?? {}) as Partial<PagePrefs>);
+  const s = (saved ?? {}) as Partial<PagePrefs> & { sepia?: boolean };
+  // Before 0.9.1, there was one choice: sepia book pages in light mode.
+  if (s.sepia && !s.lightBook) s.lightBook = "sepia";
+  delete s.sepia;
+  Object.assign(pagePrefs, defaultPagePrefs, s);
 }
 
 /** The PDF page mode in effect now: in light mode, pages always keep their own colors. */
@@ -41,3 +48,10 @@ export function pdfPageColors(): { background: string; foreground: string } | nu
 }
 
 export const SEPIA = { page: "#f4ecd8", text: "#4b3a28", link: "#8a5a2b" };
+export const WHITE = { page: "#ffffff", text: "#1c1c1c", link: "#2f5fa8" };
+
+/** The book page's own colors for the theme mode now, or null to use the theme's. */
+export function bookPageColors(): { page: string; text: string; link: string } | null {
+  const choice = theme.mode === "dark" ? pagePrefs.darkBook : pagePrefs.lightBook;
+  return choice === "sepia" ? SEPIA : choice === "white" ? WHITE : null;
+}

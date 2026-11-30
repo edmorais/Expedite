@@ -24,6 +24,13 @@ export interface Position {
   spreadMode?: number;
 }
 
+/** Which of a view's side panels are open: the left sidebar (and its section) and Notes. */
+export interface ViewPanels {
+  sidebar?: boolean;
+  section?: string;
+  notes?: boolean;
+}
+
 export interface Tab {
   id: string;
   /** "start" is a new tab showing the start page. */
@@ -31,6 +38,7 @@ export interface Tab {
   path: string;
   name: string;
   position?: Position;
+  panels?: ViewPanels;
   // The rest is not saved.
   /** The document's entry in the history, once known. */
   docId: number | null;
@@ -98,8 +106,19 @@ export function activate(paneId: string, tabId: string) {
   layout.focus = paneId;
 }
 
+/** The open tab showing the file at `path`, preferring one in `paneId`'s pane. */
+function openTabFor(path: string, paneId: string): { pane: Pane; tab: Tab } | undefined {
+  if (!path) return;
+  const key = path.toLowerCase();
+  const matches = layout.panes.flatMap((pane) =>
+    pane.tabs.filter((t) => !t.missing && t.kind !== "start" && t.path.toLowerCase() === key).map((tab) => ({ pane, tab })),
+  );
+  return matches.find((m) => m.pane.id === paneId) ?? matches.find((m) => m.pane.active === m.tab.id) ?? matches[0];
+}
+
 /** Opens files as tabs in a pane (the focused one by default), showing the last. Each opens
- *  where it was left last time, and goes to the top of the history. */
+ *  where it was left last time, and goes to the top of the history. A file that is already
+ *  open is not opened again: its tab is shown instead. */
 export async function openFiles(files: DocFile[], paneId = layout.focus) {
   const records = await recordOpened(
     files.map((f) => f.path).filter(Boolean),
@@ -107,7 +126,15 @@ export async function openFiles(files: DocFile[], paneId = layout.focus) {
   ).catch(() => new Map());
   const pane = layout.panes.find((p) => p.id === paneId) ?? focusedPane();
   let last: Tab | undefined;
+  let lastPane = pane;
   for (const file of files) {
+    const open = openTabFor(file.path, pane.id);
+    if (open) {
+      last = open.tab;
+      lastPane = open.pane;
+      continue;
+    }
+    lastPane = pane;
     const record = records.get(file.path.toLowerCase());
     const tab = fileTab(file, record?.position ?? undefined, record?.id ?? null);
     const current = activeTab(pane);
@@ -117,7 +144,7 @@ export async function openFiles(files: DocFile[], paneId = layout.focus) {
     pane.active = tab.id;
     last = tab;
   }
-  if (last) activate(pane.id, last.id);
+  if (last) activate(lastPane.id, last.id);
 }
 
 export function newTab(paneId = layout.focus) {
@@ -301,6 +328,12 @@ export function findTab(tabId: string): Tab | undefined {
   return paneOf(tabId)?.tabs.find((t) => t.id === tabId);
 }
 
+/** A view's side panels changed; they are saved with the session. */
+export function setPanels(tabId: string, panels: ViewPanels) {
+  const tab = paneOf(tabId)?.tabs.find((t) => t.id === tabId);
+  if (tab) tab.panels = { ...panels };
+}
+
 export function setModified(tabId: string, modified: boolean) {
   const tab = paneOf(tabId)?.tabs.find((t) => t.id === tabId);
   if (tab) tab.modified = modified;
@@ -326,6 +359,7 @@ interface SavedTab {
   path: string;
   name: string;
   position?: Position;
+  panels?: ViewPanels;
 }
 
 interface SavedLayout {
@@ -341,7 +375,13 @@ function snapshot(): SavedLayout {
     panes: layout.panes.map((p) => ({
       size: p.size,
       active: Math.max(0, p.tabs.findIndex((t) => t.id === p.active)),
-      tabs: p.tabs.map((t) => ({ kind: t.kind, path: t.path, name: t.name, position: t.position ? { ...t.position } : undefined })),
+      tabs: p.tabs.map((t) => ({
+        kind: t.kind,
+        path: t.path,
+        name: t.name,
+        position: t.position ? { ...t.position } : undefined,
+        panels: t.panels ? { ...t.panels } : undefined,
+      })),
     })),
   };
 }
@@ -359,8 +399,8 @@ export async function restore(saved: unknown): Promise<void> {
     const tabs: Tab[] = p.tabs.map((t) => {
       if (t.kind === "start") return startTab();
       const file = byPath.get(t.path.toLowerCase()) ?? null;
-      if (file) return fileTab(file, t.position);
-      return { id: newId("t"), kind: t.kind, path: t.path, name: t.name, position: t.position, docId: null, file: null, missing: true, modified: false, loaded: false, hiddenAt: 0 };
+      if (file) return { ...fileTab(file, t.position), panels: t.panels };
+      return { id: newId("t"), kind: t.kind, path: t.path, name: t.name, position: t.position, panels: t.panels, docId: null, file: null, missing: true, modified: false, loaded: false, hiddenAt: 0 };
     });
     if (!tabs.length) tabs.push(startTab());
     const pane = newPane(tabs, p.size);

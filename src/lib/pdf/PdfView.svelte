@@ -10,7 +10,7 @@
   import type { Position } from "#lib/layout.svelte.ts";
   import { COVER_WIDTH, canvasToJpeg } from "#lib/covers.ts";
   import type { LoadedInfo } from "#lib/workspace/loaded.ts";
-  import { togglePresentation, type Driver, type Saver } from "#lib/layout.svelte.ts";
+  import { togglePresentation, type Driver, type Saver, type ViewPanels } from "#lib/layout.svelte.ts";
   import { ask } from "#lib/dialogs.ts";
   import { inTauri } from "#lib/api.ts";
   import { invoke } from "@tauri-apps/api/core";
@@ -34,7 +34,13 @@
     onNotice,
     onDriver,
     presenting = false,
+    panels,
+    onPanels,
   }: {
+    /** Which side panels to open with, as the tab last had them. */
+    panels?: ViewPanels;
+    /** Called when side panels open or close, so they come back next time. */
+    onPanels?: (panels: ViewPanels) => void;
     /** Shown full screen, alone: page by page, the whole page, on black. */
     presenting?: boolean;
     /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
@@ -89,9 +95,14 @@
   let spreadMode = $state(0);
   let editorMode = $state(0);
 
-  let sidebarOpen = $state(false);
-  let sidebarTab: "pages" | "outline" = $state("pages");
-  let notesOpen = $state(false);
+  const startPanels = untrack(() => panels);
+  let sidebarOpen = $state(startPanels?.sidebar ?? false);
+  let sidebarTab: "pages" | "outline" = $state(startPanels?.section === "outline" ? "outline" : "pages");
+  let notesOpen = $state(startPanels?.notes ?? false);
+  $effect(() => {
+    const now = { sidebar: sidebarOpen, section: sidebarTab, notes: notesOpen };
+    untrack(() => onPanels?.(now));
+  });
   let outline: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);
