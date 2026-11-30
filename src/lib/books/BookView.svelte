@@ -70,7 +70,8 @@
   let zoom = $state("fit-page");
 
   let sidebarOpen = $state(false);
-  let sidebarTab: "contents" | "notes" | "results" = $state("contents");
+  let sidebarTab: "contents" | "results" = $state("contents");
+  let notesOpen = $state(false);
   let toc: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);
@@ -614,6 +615,9 @@
     {/if}
 
     <div class="spacer"></div>
+    <button class="icon-btn" class:on={notesOpen} aria-pressed={notesOpen} aria-label="Notes" title="Highlights and notes" onclick={() => (notesOpen = !notesOpen)}>
+      <Icon name="notes" />
+    </button>
     <button class="icon-btn" class:on={findOpen} aria-label="Find" title="Find in book (Ctrl+F)" onclick={() => (findOpen ? closeFind() : openFind())}>
       <Icon name="search" />
     </button>
@@ -652,7 +656,6 @@
       <aside class="sidebar">
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "contents"} class:on={sidebarTab === "contents"} onclick={() => (sidebarTab = "contents")}>Contents</button>
-          <button role="tab" aria-selected={sidebarTab === "notes"} class:on={sidebarTab === "notes"} onclick={() => (sidebarTab = "notes")}>Notes{notes.length ? ` (${notes.length})` : ""}</button>
           <button role="tab" aria-selected={sidebarTab === "results"} class:on={sidebarTab === "results"} onclick={() => (sidebarTab = "results")}>Results{resultCount ? ` (${resultCount})` : ""}</button>
         </div>
         <div class="side-scroll" role="tabpanel">
@@ -662,28 +665,6 @@
               <Outline items={toc} onGo={goToToc} />
             {:else}
               <p class="muted empty">This book has no table of contents.</p>
-            {/if}
-          {:else if sidebarTab === "notes"}
-            {#if notes.length}
-              <div class="notes-head">
-                <button class="btn" onclick={exportAll}><Icon name="external" size={13} /> Export notes…</button>
-              </div>
-              {#each noteGroups as group, g (g)}
-                <div class="group-label">{group.chapter}</div>
-                {#each group.notes as n (n.id)}
-                  <div class="note-item" style:--note={colorHex(n.color)}>
-                    <button class="note-go" onclick={() => view?.goTo(n.cfi)}>
-                      <span class="quote">{n.quote}</span>
-                      {#if n.note}<span class="note-text">{n.note}</span>{/if}
-                    </button>
-                    <button class="icon-btn edit" aria-label="Edit" title="Edit" onclick={async () => { await view?.goTo(n.cfi); openEditor(n, { x: stage.clientWidth / 2, top: stage.clientHeight / 3, bottom: stage.clientHeight / 3 }); }}>
-                      <Icon name="pen" size={12} />
-                    </button>
-                  </div>
-                {/each}
-              {/each}
-            {:else}
-              <p class="muted empty">Select text in the book to highlight it or add a note.</p>
             {/if}
           {:else if results.length}
             {#each results as group, g (g)}
@@ -754,6 +735,38 @@
         </div>
       </div>
     </div>
+
+    {#if notesOpen}
+      <aside class="notes-panel" aria-label="Notes">
+        <header>
+          <h2>Notes{#if notes.length} <span class="count">{notes.length}</span>{/if}</h2>
+          {#if notes.length}
+            <button class="icon-btn" aria-label="Export notes" title="Export notes as Markdown…" onclick={exportAll}><Icon name="external" size={13} /></button>
+          {/if}
+          <button class="icon-btn" aria-label="Close notes" title="Close" onclick={() => (notesOpen = false)}><Icon name="x" size={13} /></button>
+        </header>
+        <div class="notes-scroll">
+          {#if notes.length}
+            {#each noteGroups as group, g (g)}
+              <div class="group-label">{group.chapter}</div>
+              {#each group.notes as n (n.id)}
+                <div class="note-item" style:--note={colorHex(n.color)}>
+                  <button class="note-go" onclick={() => view?.goTo(n.cfi)}>
+                    <span class="quote">{n.quote}</span>
+                    {#if n.note}<span class="note-text">{n.note}</span>{/if}
+                  </button>
+                  <button class="icon-btn edit" aria-label="Edit" title="Edit" onclick={async () => { await view?.goTo(n.cfi); openEditor(n, { x: stage.clientWidth / 2, top: stage.clientHeight / 3, bottom: stage.clientHeight / 3 }); }}>
+                    <Icon name="pen" size={12} />
+                  </button>
+                </div>
+              {/each}
+            {/each}
+          {:else}
+            <p class="muted empty">Select text in the book to highlight it or add a note.</p>
+          {/if}
+        </div>
+      </aside>
+    {/if}
   </div>
 
   {#if !loading && !failed}
@@ -1030,6 +1043,57 @@
     border-radius: 2px;
   }
 
+
+  /* Notes: their own panel on the right. */
+  .notes-panel {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 260px;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .notes-panel header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 4px 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .notes-panel h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .notes-panel .count {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .notes-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+  }
+
+  /* In a narrow pane, the panel floats over the page instead of squeezing it. */
+  @container (max-width: 620px) {
+    .notes-panel {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 8;
+      box-shadow: var(--shadow);
+    }
+  }
+
   .stage {
     position: relative;
     flex: 1;
@@ -1126,11 +1190,6 @@
     justify-content: flex-end;
   }
 
-  .notes-head {
-    display: flex;
-    justify-content: flex-end;
-    padding: 6px 4px 0;
-  }
 
   .note-item {
     position: relative;

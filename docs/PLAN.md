@@ -155,12 +155,12 @@ PDF:
 - **Ctrl+S** saves into the original file. Expedite writes a temporary file next to it and then replaces the original, so a crash never leaves a half-written PDF. If the file changed on disk since it opened, Expedite asks before overwriting.
 - **Save a copy…** (Ctrl+Shift+S) writes the annotated PDF to a new file.
 - A dot on the tab shows unsaved changes. Closing the tab, the pane or the app asks first.
-- The sidebar lists the annotations in the document, and clicking one goes to it.
+- The Notes panel, on the right, lists the annotations in the document, and clicking one goes to it.
 
 Books:
 
 - Select text to highlight it in one of four colors, or to add a note.
-- The sidebar lists highlights and notes. Click to go there; edit or delete them.
+- The Notes panel, on the right, lists highlights and notes. Click to go there; edit or delete them.
 - **Export notes…** writes Markdown: the book's title and author, then each highlight as a quote with its chapter and note.
 - Annotations follow the book through its fingerprint, so they survive a rename or move.
 

@@ -86,7 +86,8 @@
   let editorMode = $state(0);
 
   let sidebarOpen = $state(false);
-  let sidebarTab: "pages" | "outline" | "notes" = $state("pages");
+  let sidebarTab: "pages" | "outline" = $state("pages");
+  let notesOpen = $state(false);
   let outline: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);
@@ -291,7 +292,7 @@
   }
 
   $effect(() => {
-    if (sidebarOpen && sidebarTab === "notes" && annotations === null && doc) loadAnnotations();
+    if (notesOpen && annotations === null && doc) loadAnnotations();
   });
 
   function goToAnnotation(a: PdfAnnotation) {
@@ -740,6 +741,9 @@
 
     <div class="spacer"></div>
 
+    <button class="icon-btn" class:on={notesOpen} aria-pressed={notesOpen} aria-label="Notes" title="Annotations in this PDF" onclick={() => (notesOpen = !notesOpen)}>
+      <Icon name="notes" />
+    </button>
     <button class="icon-btn" class:on={findOpen} aria-label="Find" title="Find (Ctrl+F)" onclick={() => (findOpen ? closeFind() : openFind())}>
       <Icon name="search" />
     </button>
@@ -786,13 +790,10 @@
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "pages"} class:on={sidebarTab === "pages"} onclick={() => (sidebarTab = "pages")}>Pages</button>
           <button role="tab" aria-selected={sidebarTab === "outline"} class:on={sidebarTab === "outline"} onclick={() => (sidebarTab = "outline")}>Outline</button>
-          <button role="tab" aria-selected={sidebarTab === "notes"} class:on={sidebarTab === "notes"} onclick={() => (sidebarTab = "notes")}>Notes</button>
         </div>
         <div class="side-scroll" role="tabpanel">
           {#if sidebarTab === "pages" && doc}
             <Thumbnails {doc} current={page} {rotation} onGo={goTo} />
-          {:else if sidebarTab === "notes"}
-            <AnnotationList items={annotations} loading={annotationsLoading} {modified} onGo={goToAnnotation} />
           {:else if sidebarTab === "outline"}
             {#if outline.length}
               <Outline items={outline} onGo={goToOutline} />
@@ -830,6 +831,18 @@
         </form>
       {/if}
     </div>
+
+    {#if notesOpen}
+      <aside class="notes-panel" aria-label="Notes">
+        <header>
+          <h2>Notes{#if annotations?.length} <span class="count">{annotations.length}</span>{/if}</h2>
+          <button class="icon-btn" aria-label="Close notes" title="Close" onclick={() => (notesOpen = false)}><Icon name="x" size={13} /></button>
+        </header>
+        <div class="notes-scroll">
+          <AnnotationList items={annotations} loading={annotationsLoading} {modified} onGo={goToAnnotation} />
+        </div>
+      </aside>
+    {/if}
   </div>
 </div>
 
@@ -1020,6 +1033,57 @@
 
   .empty {
     padding: 12px;
+  }
+
+
+  /* Notes: their own panel on the right. */
+  .notes-panel {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 260px;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .notes-panel header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 4px 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .notes-panel h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .notes-panel .count {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .notes-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+  }
+
+  /* In a narrow pane, the panel floats over the page instead of squeezing it. */
+  @container (max-width: 620px) {
+    .notes-panel {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 8;
+      box-shadow: var(--shadow);
+    }
   }
 
   .stage {

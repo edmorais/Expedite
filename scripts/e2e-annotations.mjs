@@ -110,14 +110,11 @@ try {
   results.push(`unsaved dot after saving: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
   const saved = readFileSync(pdf);
   results.push(`PDF on disk: ${before} -> ${saved.length} bytes; has a Highlight annotation: ${saved.includes("/Highlight")}`);
-  // The Notes tab lists it, read back from the saved file.
-  const sideBtn = await rectOf(`button[aria-label="Sidebar"]`);
-  await click(sideBtn.x + 10, sideBtn.y + 10);
-  await sleep(400);
-  const notesTab = await evaluate(`(() => { const b = [...document.querySelectorAll('[role=tab]')].find(b => b.textContent.trim() === 'Notes' && b.offsetParent); const r = b.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
-  await click(notesTab.x + 10, notesTab.y + 8);
+  // The Notes panel lists it, read back from the saved file.
+  const notesBtn = await rectOf(`button[aria-label="Notes"]`);
+  await click(notesBtn.x + 10, notesBtn.y + 10);
   await sleep(1500);
-  results.push(`Notes list: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .head')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`)}`);
+  results.push(`Notes list: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel .head')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`)}`);
 
   // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
   const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
