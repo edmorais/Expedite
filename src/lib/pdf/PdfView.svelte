@@ -10,11 +10,12 @@
   import type { Position } from "#lib/layout.svelte.ts";
   import { COVER_WIDTH, canvasToJpeg } from "#lib/covers.ts";
   import type { LoadedInfo } from "#lib/workspace/loaded.ts";
-  import type { Driver, Saver } from "#lib/layout.svelte.ts";
+  import { togglePresentation, type Driver, type Saver } from "#lib/layout.svelte.ts";
   import { ask } from "#lib/dialogs.ts";
   import { inTauri } from "#lib/api.ts";
   import { invoke } from "@tauri-apps/api/core";
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
+  import { printPdf } from "./print.ts";
   import { pdfPageColors, pdfPageMode } from "#lib/pages.svelte.ts";
   import { theme } from "#lib/theme.svelte.ts";
   import { notify } from "#lib/notices.svelte.ts";
@@ -32,7 +33,10 @@
     onSaver,
     onNotice,
     onDriver,
+    presenting = false,
   }: {
+    /** Shown full screen, alone: page by page, the whole page, on black. */
+    presenting?: boolean;
     /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
     onDriver?: (driver: Driver) => () => void;
     file: DocFile;
@@ -143,7 +147,7 @@
 
       const opened = await openDocument();
       if (!opened) return;
-      withdrawSaver = onSaver?.({ save: () => save(), saveCopy: () => saveCopy() });
+      withdrawSaver = onSaver?.({ save: () => save(), saveCopy: () => saveCopy(), print: () => print() });
       withdrawDriver = onDriver?.({
         goToPage: (n) => goTo(n),
         goToFraction: (f) => goTo(Math.round(f * Math.max(0, pageCount - 1)) + 1),
@@ -251,6 +255,29 @@
       onError(String(err));
     } finally {
       saving = false;
+    }
+  }
+
+  // Printing: pages are drawn at print resolution first, which takes a moment for long PDFs.
+
+  let printing: { done: number; total: number; cancelled: boolean } | null = $state(null);
+
+  async function print() {
+    if (!doc || !pdfjs || printing) return;
+    printing = { done: 0, total: doc.numPages, cancelled: false };
+    try {
+      await printPdf(
+        doc,
+        pdfjs.lib.AnnotationMode.ENABLE_STORAGE,
+        ({ done }) => {
+          if (printing) printing.done = done;
+        },
+        () => !!printing?.cancelled,
+      );
+    } catch (err) {
+      onError(`Could not print ${file.name}: ${err}`);
+    } finally {
+      printing = null;
     }
   }
 
@@ -411,6 +438,52 @@
     viewer.setDocument(null as unknown as PDFDocumentProxy);
     viewer.setDocument(current);
   });
+
+  // Presenting shows one whole page at a time on black; stopping puts the reader's layout back.
+  let beforePresenting: { scrollMode: number; spreadMode: number; scale: string } | null = null;
+  $effect(() => {
+    const on = presenting;
+    if (!viewer || !pageCount) return;
+    if (on && !beforePresenting) {
+      beforePresenting = {
+        scrollMode: viewer.scrollMode,
+        spreadMode: viewer.spreadMode,
+        scale: scalePreset && scalePreset !== "custom" ? scalePreset : String(scale),
+      };
+      const at = page;
+      viewer.scrollMode = 3;
+      viewer.spreadMode = 0;
+      viewer.currentScaleValue = "page-fit";
+      viewer.currentPageNumber = at;
+      container.focus();
+    } else if (!on && beforePresenting) {
+      const back = beforePresenting;
+      beforePresenting = null;
+      const at = page;
+      viewer.scrollMode = back.scrollMode;
+      viewer.spreadMode = back.spreadMode;
+      viewer.currentScaleValue = back.scale;
+      viewer.currentPageNumber = at;
+    }
+  });
+
+  // While presenting, the pointer hides when it rests.
+  let pointerIdle = $state(false);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  function wakePointer() {
+    pointerIdle = false;
+    clearTimeout(idleTimer);
+    if (presenting) idleTimer = setTimeout(() => (pointerIdle = true), 2000);
+  }
+
+  /** While presenting, a click turns the page: forward, or back on the left third. */
+  function presentClick(event: MouseEvent) {
+    if (!presenting || !viewer || editorMode > 0) return;
+    if ((event.target as HTMLElement).closest("a, .annotationLayer section, input, textarea, button")) return;
+    const r = container.getBoundingClientRect();
+    if (event.clientX - r.left < r.width / 3) viewer.previousPage();
+    else viewer.nextPage();
+  }
 
   // When the view changes size (the sidebar opens, the window resizes), fitted zooms fit again.
   $effect(() => {
@@ -583,7 +656,10 @@
   function onkeydown(event: KeyboardEvent) {
     if (!viewer || !active || !visible || event.defaultPrevented) return;
     const ctrl = event.ctrlKey || event.metaKey;
-    if (ctrl && event.key.toLowerCase() === "s") {
+    if (ctrl && event.key.toLowerCase() === "p") {
+      event.preventDefault();
+      print();
+    } else if (ctrl && event.key.toLowerCase() === "s") {
       event.preventDefault();
       if (event.shiftKey) saveCopy();
       else if (modified) save();
@@ -608,6 +684,12 @@
       closeFind();
     } else if (typing(event.target)) {
       return;
+    } else if (presenting && [" ", "PageDown", "ArrowDown", "Enter"].includes(event.key) && !event.shiftKey) {
+      event.preventDefault();
+      viewer.nextPage();
+    } else if (presenting && (["PageUp", "ArrowUp", "Backspace"].includes(event.key) || (event.key === " " && event.shiftKey))) {
+      event.preventDefault();
+      viewer.previousPage();
     } else if (event.key === "Home" && !ctrl) {
       event.preventDefault();
       goTo(1);
@@ -638,7 +720,7 @@
 
 <svelte:window {onkeydown} onclick={() => (menu = null)} />
 
-<div class="reader" class:invert={pageMode === "invert"}>
+<div class="reader" class:invert={pageMode === "invert"} class:presenting class:idle={presenting && pointerIdle}>
   <div class="toolbar" role="toolbar" aria-label="Reader">
     <div class="group">
       <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Pages and outline" onclick={() => (sidebarOpen = !sidebarOpen)}>
@@ -718,6 +800,7 @@
           </div>
         {/if}
       </div>
+      <button class="icon-btn" aria-label="Present" title="Present full screen (Ctrl+L)" onclick={() => togglePresentation()}><Icon name="present" /></button>
       <button class="icon-btn rotate" aria-label="Rotate" title="Rotate clockwise" onclick={rotate}><Icon name="rotate" /></button>
     </div>
 
@@ -798,11 +881,17 @@
 
     <div class="stage">
       <!-- PDF.js needs an absolutely positioned, scrolling container with the viewer inside. -->
-      <div class="container" bind:this={container} tabindex="-1" {onwheel}>
+      <div class="container" bind:this={container} tabindex="-1" {onwheel} onclick={presentClick} onpointermove={wakePointer} role="presentation">
         <div class="pdfViewer"></div>
       </div>
       {#if loading && !failed}
         <div class="overlay muted" role="status">Opening {file.name}…</div>
+      {/if}
+      {#if printing}
+        <div class="printing" role="status">
+          <span>Preparing {printing.total === 1 ? "the page" : "pages"} for printing… {printing.done} of {printing.total}</span>
+          <button class="btn" onclick={() => printing && (printing.cancelled = true)}>Cancel</button>
+        </div>
       {/if}
       {#if failed}
         <div class="overlay" role="alert"><Icon name="alert" /> {failed}</div>
@@ -1102,6 +1191,23 @@
     pointer-events: none;
   }
 
+  .printing {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    font-variant-numeric: tabular-nums;
+  }
+
   .password {
     position: absolute;
     top: 30%;
@@ -1116,6 +1222,27 @@
     border-radius: 10px;
     background: var(--raised);
     box-shadow: var(--shadow);
+  }
+
+  /* Presenting: the page alone, on black. */
+  .presenting > .toolbar,
+  .presenting > .findbar,
+  .presenting .sidebar,
+  .presenting .notes-panel {
+    display: none;
+  }
+
+  .presenting .container {
+    background: #000;
+  }
+
+  .presenting .container :global(.pdfViewer .page) {
+    margin: 0 auto;
+    box-shadow: none;
+  }
+
+  .presenting.idle .container {
+    cursor: none;
   }
 
   /* Invert: pages turn light-on-dark, with hues kept (images invert too). */

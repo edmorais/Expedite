@@ -17,6 +17,8 @@ Expedite opens PDFs and e-books in tabs, shows two or three of them side by side
 - **Where you stopped.** Every document reopens at the place you left it, even after you rename or move it. Your tabs and panes come back when you start Expedite.
 - **Recent files.** A new tab shows the documents you opened, with their covers. Pin the ones you use most.
 - **Search and contents.** Find text in a PDF or a whole book. Go to any chapter from the outline or the table of contents.
+- **Presenting.** Press **Ctrl+L** to show a document full screen, one page at a time on black. Click, or use the arrow keys or Space, to turn pages; Escape stops.
+- **Printing.** Print a PDF, with its annotations, through the Windows print dialog.
 - **Annotations.** In PDFs, highlight, add text, draw and add images, then save them into the file or into a copy. In books, highlight in four colors and add notes, and export them as Markdown. Expedite never changes a book file.
 - **Your way.** Light, dark or follow Windows; twelve color themes and several fonts, including any font on your computer. Choose the font, size, spacing and layout of books. In dark mode, PDF pages can follow the theme's colors.
 
@@ -48,6 +50,8 @@ Expedite needs Windows 10 or 11, 64-bit. It uses Microsoft Edge WebView2, which 
 | Ctrl+Alt+1, 2, 3 | Go to a pane |
 | Ctrl+F | Find |
 | Ctrl+S, Ctrl+Shift+S | Save a PDF's annotations, save a copy |
+| Ctrl+P | Print a PDF |
+| Ctrl+L | Present full screen (Escape to stop) |
 | Ctrl+=, Ctrl+-, Ctrl+0 | Zoom in, zoom out, reset |
 | Ctrl+, | Settings |
 

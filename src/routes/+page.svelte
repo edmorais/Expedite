@@ -13,6 +13,9 @@
   import {
     activeActions,
     activeTab,
+    presentation,
+    stopPresentation,
+    togglePresentation,
     requestCloseTab,
     settleAll,
     cycleTab,
@@ -84,6 +87,8 @@
     ];
     if (a.exportNotes) items.push({ label: "Export notes…", onSelect: () => a.exportNotes?.() });
     items.push(
+      "separator",
+      { label: "Print…", shortcut: "Ctrl+P", disabled: !a.print, onSelect: () => a.print?.() },
       "separator",
       { label: "Close tab", shortcut: "Ctrl+W", disabled: !a.tab, onSelect: () => a.tab && requestCloseTab(a.tab.id) },
       "separator",
@@ -241,6 +246,17 @@
     unloadTimer = setInterval(() => unloadIdle(UNLOAD_AFTER), 60_000);
   });
 
+  // Presenting fills the screen. It stops if its tab stops being the one shown.
+  $effect(() => {
+    const on = !!presentation.tabId;
+    if (on && !layout.panes.some((p) => p.active === presentation.tabId)) {
+      stopPresentation();
+      return;
+    }
+    if (!inTauri) return;
+    import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(on).catch(() => {}));
+  });
+
   // Save the layout (debounced) whenever it changes, once the saved one has been restored.
   $effect(() => {
     if (ready) scheduleSave();
@@ -259,6 +275,11 @@
       menuOpen = !menuOpen;
       return;
     }
+    if (event.key === "Escape" && presentation.tabId && modal.open === 0) {
+      event.preventDefault();
+      stopPresentation();
+      return;
+    }
     const ctrl = event.ctrlKey || event.metaKey;
     if (!ctrl || modal.open > 0) return;
     const key = event.key.toLowerCase();
@@ -269,6 +290,9 @@
       focusPane(Number(key) - 1);
     } else if (event.altKey) {
       return;
+    } else if (key === "l") {
+      handled();
+      togglePresentation();
     } else if (key === ",") {
       handled();
       openSettings();
@@ -320,7 +344,7 @@
 
 <svelte:window {onkeydown} {onkeyup} />
 
-<div class="app">
+<div class="app" class:presenting={!!presentation.tabId}>
   <TitleBar {title} {menu} bind:menuOpen onMenuOpening={menuOpening} />
 
   <main inert={modal.open > 0} {ondragover} ondragleave={() => (dragging = false)} {ondrop}>
@@ -380,6 +404,11 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+  }
+
+  /* Presenting: the document alone. */
+  .presenting > :global(.titlebar) {
+    display: none;
   }
 
   main {

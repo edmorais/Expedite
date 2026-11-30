@@ -25,6 +25,7 @@
     type NoteColor,
   } from "./notes.ts";
   import { notify } from "#lib/notices.svelte.ts";
+  import { togglePresentation } from "#lib/layout.svelte.ts";
 
   let {
     file,
@@ -39,7 +40,10 @@
     docId = null,
     onDriver,
     onSaver,
+    presenting = false,
   }: {
+    /** Shown full screen, alone: the book's pages with nothing around them. */
+    presenting?: boolean;
     /** Offers this view's Export notes to the app menu. Returns the withdrawal. */
     onSaver?: (saver: { save(): Promise<boolean>; exportNotes(): Promise<void> }) => () => void;
     /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
@@ -201,6 +205,10 @@
       failed = String((err as Error)?.message ?? err);
       onError(`${file.name}: ${failed}`);
     }
+  });
+
+  $effect(() => {
+    if (presenting && view) view.renderer.focus?.();
   });
 
   let withdrawDriver: (() => void) | undefined;
@@ -494,6 +502,9 @@
         selection = null;
       } else if (footnote) closeFootnote();
       else closeFind();
+    } else if (key === "Escape" && fromBook) {
+      // Escape inside the book (to stop presenting) goes to the window.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     } else if (ctrl || event.altKey || (!fromBook && typing(event.target))) {
       // Ctrl shortcuts from inside the book go to the window (tabs, panes).
       if (fromBook && ctrl) window.dispatchEvent(new KeyboardEvent("keydown", event));
@@ -522,7 +533,7 @@
 
 <svelte:window onkeydown={(e) => onkeydown(e)} onclick={() => (menu = null)} />
 
-<div class="reader">
+<div class="reader" class:presenting>
   <div class="toolbar" role="toolbar" aria-label="Reader">
     <div class="group">
       <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Contents and search results" onclick={() => (sidebarOpen = !sidebarOpen)}>
@@ -550,6 +561,7 @@
           <option value="fit-width">Page width</option>
           <option value="1">Actual size</option>
         </select>
+        <button class="icon-btn" aria-label="Present" title="Present full screen (Ctrl+L)" onclick={() => togglePresentation()}><Icon name="present" /></button>
       </div>
     {:else}
       <div class="group flow" role="radiogroup" aria-label="Layout">
@@ -559,6 +571,7 @@
         <button class="icon-btn" class:on={bookPrefs.flow === "scrolled"} role="radio" aria-checked={bookPrefs.flow === "scrolled"} aria-label="Scrolling" title="Scrolling" onclick={() => setBookPrefs({ flow: "scrolled" })}>
           <Icon name="scroll-vertical" />
         </button>
+        <button class="icon-btn" aria-label="Present" title="Present full screen (Ctrl+L)" onclick={() => togglePresentation()}><Icon name="present" /></button>
       </div>
 
       <div class="group">
@@ -1123,6 +1136,15 @@
     justify-content: center;
     gap: 8px;
     pointer-events: none;
+  }
+
+  /* Presenting: the book alone. */
+  .presenting > .toolbar,
+  .presenting > .findbar,
+  .presenting > .progress,
+  .presenting .sidebar,
+  .presenting .notes-panel {
+    display: none;
   }
 
   .selbar,

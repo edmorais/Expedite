@@ -4,7 +4,7 @@
   // hidden a long time. Tabs never shown yet load when first shown.
   import Icon from "#lib/components/Icon.svelte";
   import type { DocFile } from "#lib/documents.ts";
-  import { closeTab, findTab, layout, registerDriver, registerSaver, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { closeTab, findTab, layout, presentation, registerDriver, registerSaver, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
   import { notify } from "#lib/notices.svelte.ts";
   import { needsCover, saveCover, setDocumentInfo } from "#lib/history.svelte.ts";
   import type { LoadedInfo } from "./loaded.ts";
@@ -51,7 +51,7 @@
 </script>
 
 <section class="pane" aria-label="Pane" onpointerdowncapture={() => (layout.focus = pane.id)} onwheelcapture={() => (layout.focus = pane.id)} onfocusincapture={() => (layout.focus = pane.id)}>
-  <TabStrip {pane} {focused} />
+  {#if !presentation.tabId}<TabStrip {pane} {focused} />{/if}
   <div class="body" data-pane-body={pane.id}>
     {#each pane.tabs as tab (tab.id)}
       {@const shown = tab.id === pane.active}
@@ -78,6 +78,7 @@
                 onLoaded={(info) => loaded(tab.id, info)}
                 onSaver={(saver) => registerSaver(tab.id, saver)}
                 onDriver={(driver) => registerDriver(tab.id, driver)}
+                presenting={presentation.tabId === tab.id}
                 onNotice={notify}
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
@@ -95,6 +96,7 @@
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
                 onFocus={() => (layout.focus = pane.id)}
                 docId={tab.docId}
+                presenting={presentation.tabId === tab.id}
                 onDriver={(driver) => registerDriver(tab.id, driver)}
                 onSaver={(saver) => registerSaver(tab.id, saver)}
                 onLoaded={(info) => loaded(tab.id, info)}

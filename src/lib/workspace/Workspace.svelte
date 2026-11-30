@@ -2,7 +2,7 @@
   // The panes, side by side, with draggable dividers between them. Double-click a divider to make
   // the panes equal.
   import type { DocFile } from "#lib/documents.ts";
-  import { equalize, layout, resizeAt } from "#lib/layout.svelte.ts";
+  import { equalize, layout, presentation, resizeAt } from "#lib/layout.svelte.ts";
   import PaneView from "./PaneView.svelte";
   import { drag } from "./drag.svelte";
 
@@ -20,6 +20,8 @@
 
   let el: HTMLElement;
   let resizing = $state(false);
+  // While presenting, only the pane with the presented tab shows.
+  let presentingPane = $derived(presentation.tabId ? layout.panes.find((p) => p.tabs.some((t) => t.id === presentation.tabId))?.id : undefined);
 
   function startResize(event: PointerEvent, index: number) {
     if (event.button !== 0) return;
@@ -46,7 +48,7 @@
 
 <div class="workspace" class:resizing bind:this={el}>
   {#each layout.panes as pane, i (pane.id)}
-    {#if i > 0}
+    {#if i > 0 && !presentingPane}
       <div
         class="divider"
         role="separator"
@@ -57,7 +59,7 @@
         ondblclick={equalize}
       ></div>
     {/if}
-    <div class="slot" style:flex-grow={pane.size}>
+    <div class="slot" style:flex-grow={pane.size} class:hidden={presentingPane && presentingPane !== pane.id}>
       <PaneView {pane} {onOpen} {onOpenPath} {onError} {onFirstPage} />
     </div>
   {/each}
@@ -78,6 +80,10 @@
   .slot {
     flex-basis: 0;
     min-width: 0;
+  }
+
+  .slot.hidden {
+    display: none;
   }
 
   .divider {

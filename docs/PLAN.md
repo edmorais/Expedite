@@ -15,6 +15,8 @@ Status: agreed. M0 to M7 are built; the first release is v0.1.0.
 7. Optionally scroll panes together.
 8. Annotate PDFs and save the annotations into the file or a copy. Highlight and add notes to EPUBs without changing the file.
 
+Since the first release: full-screen presentation (Ctrl+L) and printing PDFs, with their annotations, through the system print dialog.
+
 Out of scope for the first version: a library or folder browser (that is Billy's job), printing EPUBs, editing PDF pages (reorder, delete, merge), cloud sync, text-to-speech, and languages other than English.
 
 ## 2. Decisions

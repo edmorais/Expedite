@@ -138,6 +138,7 @@ const closed: Closed[] = [];
 export function closeTab(tabId: string) {
   const pane = paneOf(tabId);
   if (!pane) return;
+  if (presentation.tabId === tabId) presentation.tabId = null;
   const index = pane.tabs.findIndex((t) => t.id === tabId);
   const [tab] = pane.tabs.splice(index, 1);
   if (tab.kind !== "start") {
@@ -414,6 +415,7 @@ export interface Saver {
   save(): Promise<boolean>;
   saveCopy?(): Promise<void>;
   exportNotes?(): Promise<void>;
+  print?(): Promise<void>;
 }
 
 /** What the focused pane's shown tab can do now, for the app menu. */
@@ -425,6 +427,7 @@ export function activeActions() {
     save: tab?.modified && saver ? () => saver.save() : null,
     saveCopy: saver?.saveCopy ? () => saver.saveCopy!() : null,
     exportNotes: saver?.exportNotes ? () => saver.exportNotes!() : null,
+    print: saver?.print ? () => saver.print!() : null,
   };
 }
 
@@ -539,4 +542,21 @@ function follow(tab: Tab, position: Position) {
       driver.goToFraction(position.fraction);
     }
   }
+}
+
+// Presentation: one tab, full screen, with nothing around it. Ctrl+L starts and stops it; Escape
+// stops it.
+
+export const presentation = $state({ tabId: null as string | null });
+
+/** Presents the focused pane's shown document, or stops presenting. */
+export function togglePresentation() {
+  if (presentation.tabId) return stopPresentation();
+  const tab = activeTab();
+  if (!tab || tab.kind === "start" || tab.missing) return;
+  presentation.tabId = tab.id;
+}
+
+export function stopPresentation() {
+  presentation.tabId = null;
 }
