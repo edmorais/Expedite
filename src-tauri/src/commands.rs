@@ -34,14 +34,29 @@ pub struct Opened {
 /// Lets the UI read the files the user chose (in the Open dialog or by dropping them).
 #[tauri::command]
 pub fn open_files(state: State<AppState>, paths: Vec<String>) -> Opened {
+    register_all(&state, paths.into_iter().map(PathBuf::from))
+}
+
+pub fn register_all(state: &AppState, paths: impl IntoIterator<Item = PathBuf>) -> Opened {
     let mut opened = Opened { files: Vec::new(), errors: Vec::new() };
     for path in paths {
-        match state.files.register(&PathBuf::from(&path)) {
+        match state.files.register(&path) {
             Ok(file) => opened.files.push(file),
             Err(e) => opened.errors.push(e.to_string()),
         }
     }
     opened
+}
+
+/// The documents in command-line arguments (after the program's own name), with relative
+/// paths taken from `cwd`. Other arguments are ignored.
+pub fn documents_in_args(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &std::path::Path) -> Vec<PathBuf> {
+    args.into_iter()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|p| files::kind_of(p).is_some())
+        .map(|p| if p.is_absolute() { p } else { cwd.join(p) })
+        .collect()
 }
 
 /// Shows the Open dialog and lets the UI read the files chosen. Nothing chosen gives no files.
@@ -67,13 +82,29 @@ pub async fn pick_files(window: tauri::Window, state: State<'_, AppState>) -> Re
 /// The documents named on the command line, as when Windows opens a file with Expedite.
 #[tauri::command]
 pub fn launch_files(state: State<AppState>) -> Opened {
-    let paths = std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|p| files::kind_of(p).is_some())
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    open_files(state, paths)
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut paths = documents_in_args(std::env::args_os(), &cwd);
+    // Files from a second launch that arrived before the UI was listening.
+    paths.extend(state.take_waiting());
+    register_all(&state, paths)
+}
+
+/// Files handed over by a second launch of Expedite (see the single-instance plugin in lib.rs).
+#[tauri::command]
+pub fn take_waiting_files(state: State<AppState>) -> Opened {
+    let paths = state.take_waiting();
+    register_all(&state, paths)
+}
+
+/// The open panes and tabs, as the UI last saved them, or nothing the first time.
+#[tauri::command]
+pub fn load_session(state: State<AppState>) -> Result<Option<serde_json::Value>> {
+    db::session::load(&state.db())
+}
+
+#[tauri::command]
+pub fn save_session(state: State<AppState>, layout: serde_json::Value) -> Result<()> {
+    db::session::save(&state.db(), &layout)
 }
 
 /// Writes a timing line to the log (standard error), with the bytes read from disk so far.

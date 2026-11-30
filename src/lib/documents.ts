@@ -109,6 +109,11 @@ export async function openPaths(paths: string[]): Promise<Opened> {
   return wrap(await invoke("open_files", { paths }));
 }
 
+/** Files handed over by a second launch of Expedite while it runs. */
+export async function takeWaitingFiles(): Promise<Opened> {
+  return wrap(await invoke("take_waiting_files"));
+}
+
 /** The files Expedite was started with, as when Windows opens a file with it. */
 export async function launchFiles(): Promise<Opened> {
   if (!inTauri) return { files: [], errors: [] };

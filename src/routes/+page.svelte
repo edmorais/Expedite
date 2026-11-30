@@ -1,52 +1,72 @@
 <script lang="ts">
-  // The main window: the title bar and one document, or the start page. Tabs and panes come in M2.
+  // The main window: the title bar and the panes of tabs.
   import { onDestroy, onMount } from "svelte";
-  import { api, inTauri } from "$lib/api";
   import { invoke } from "@tauri-apps/api/core";
+  import { api, inTauri } from "$lib/api";
   import { applyTheme, readThemeSettings } from "$lib/theme.svelte";
   import { initDisplay } from "$lib/display.svelte";
   import { modal } from "$lib/modal.svelte";
-  import { launchFiles, openBrowserFiles, openPaths, pickFiles, type DocFile, type Opened } from "$lib/documents";
+  import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "$lib/documents";
+  import {
+    activeTab,
+    closeTab,
+    cycleTab,
+    focusPane,
+    focusedPane,
+    layout,
+    loadSession,
+    newTab,
+    openFiles,
+    reopenClosed,
+    restore,
+    scheduleSave,
+    selectTab,
+    split,
+    unloadIdle,
+  } from "$lib/layout.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
   import AppSettings from "$lib/components/AppSettings.svelte";
-  import Mark from "$lib/components/Mark.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import Workspace from "$lib/workspace/Workspace.svelte";
 
   let version = $state("");
   let showSettings = $state(false);
   let error = $state("");
-  let current: DocFile | null = $state(null);
   let dragging = $state(false);
+  let ready = $state(false);
 
   // Timings, for checking the speed targets in docs/PLAN.md. Ctrl+Shift+D shows them.
   let showTimings = $state(false);
   let timings: string[] = $state([]);
   let fromLaunch = false;
 
-  // The reader loads only when a document opens, so the window shows without it.
-  const PdfView = () => import("$lib/pdf/PdfView.svelte");
+  /** Tabs hidden this long unload (keeping their place) to free memory. */
+  const UNLOAD_AFTER = 10 * 60_000;
+
+  let title = $derived.by(() => {
+    const tab = activeTab(focusedPane());
+    return tab && tab.kind !== "start" ? tab.name : "";
+  });
 
   function showError(message: string) {
     error = message;
   }
 
-  function take(opened: Opened) {
+  function take(opened: Opened, paneId?: string) {
     if (opened.errors.length) showError(opened.errors.join("\n"));
-    const pdf = opened.files.find((f) => f.kind === "pdf");
-    if (pdf) current = pdf;
-    else if (opened.files.length) showError("E-books open in a later version of Expedite. For now, open a PDF.");
+    if (opened.files.length) openFiles(opened.files, paneId);
   }
 
-  async function open() {
+  async function open(paneId?: string) {
     try {
-      take(await pickFiles());
+      take(await pickFiles(), paneId);
     } catch (err) {
       showError(String(err));
     }
   }
 
-  function firstPage(ms: number) {
-    const line = `${current?.name}: first page in ${Math.round(ms)} ms`;
+  function firstPage(file: DocFile, ms: number) {
+    const line = `${file.name}: first page in ${Math.round(ms)} ms`;
     const launch = fromLaunch ? ` (${Math.round(performance.now())} ms since the window started)` : "";
     fromLaunch = false;
     timings = [line + launch, ...timings].slice(0, 8);
@@ -54,18 +74,26 @@
     if (inTauri) invoke("log_timing", { line: line + launch }).catch(() => {});
   }
 
-  let unlistenDrop: (() => void) | undefined;
+  /** The pane under a point in the window, for files dropped there. */
+  function paneAt(x: number, y: number): string | undefined {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-pane-body], [data-strip]");
+    return el?.dataset.paneBody ?? el?.dataset.strip;
+  }
+
+  const unlisten: (() => void)[] = [];
+  let unloadTimer: ReturnType<typeof setInterval> | undefined;
 
   onMount(async () => {
-    // Ask for the files Expedite was started with at once, alongside the settings; and when
-    // there are any, start loading the reader and PDF.js while the rest gets ready.
+    // Ask for the files Expedite was started with at once, alongside the settings and the saved
+    // session; when there are any, start loading the reader and PDF.js straight away.
     const launching = launchFiles().catch((err): Opened => ({ files: [], errors: [String(err)] }));
     launching.then((l) => {
       if (l.files.some((f) => f.kind === "pdf")) {
-        PdfView();
+        import("$lib/pdf/PdfView.svelte");
         import("$lib/pdf/pdfjs").then((m) => m.loadPdfjs());
       }
     });
+    const session = loadSession().catch(() => null);
     try {
       const [settings, v] = await Promise.all([api.getSettings(), api.appVersion()]);
       version = v;
@@ -75,47 +103,99 @@
       showError(String(err));
     }
 
-    // In the development browser, ?open=C:/path/to/file.pdf opens a file inside the project
-    // (Vite serves it at /@fs/). Release builds drop this, because import.meta.env.DEV is false.
-    const devOpen = import.meta.env.DEV && !inTauri && new URLSearchParams(location.search).get("open");
-    if (devOpen) {
-      const res = await fetch(`/@fs/${devOpen}`);
-      if (res.ok) take(openBrowserFiles([new File([await res.blob()], devOpen.split("/").pop() ?? "test.pdf")]));
-      else showError(`Could not load ${devOpen}: ${res.status}`);
-    }
+    await restore(await session).catch((err) => showError(`Could not restore the open tabs: ${err}`));
 
     const launched = await launching;
     if (launched.files.length) fromLaunch = true;
     take(launched);
 
+    // In the development browser, ?open=C:/path/to/file.pdf opens files inside the project
+    // (Vite serves them at /@fs/). Release builds drop this, because import.meta.env.DEV is false.
+    const devOpen = import.meta.env.DEV && !inTauri ? new URLSearchParams(location.search).getAll("open") : [];
+    if (devOpen.length) {
+      const files: File[] = [];
+      for (const path of devOpen) {
+        const res = await fetch(`/@fs/${path}`);
+        if (res.ok) files.push(new File([await res.blob()], path.split("/").pop() ?? "test.pdf"));
+        else showError(`Could not load ${path}: ${res.status}`);
+      }
+      take(openBrowserFiles(files));
+    }
+
+    ready = true;
+
     if (inTauri) {
       const { getCurrentWebview } = await import("@tauri-apps/api/webview");
-      unlistenDrop = await getCurrentWebview().onDragDropEvent(async ({ payload }) => {
-        if (payload.type === "enter") dragging = true;
-        else if (payload.type === "leave") dragging = false;
-        else if (payload.type === "drop") {
-          dragging = false;
-          take(await openPaths(payload.paths));
-        }
-      });
+      const { listen } = await import("@tauri-apps/api/event");
+      unlisten.push(
+        await getCurrentWebview().onDragDropEvent(async ({ payload }) => {
+          if (payload.type === "enter" || payload.type === "over") dragging = true;
+          else if (payload.type === "leave") dragging = false;
+          else if (payload.type === "drop") {
+            dragging = false;
+            const r = window.devicePixelRatio || 1;
+            take(await openPaths(payload.paths), paneAt(payload.position.x / r, payload.position.y / r));
+          }
+        }),
+      );
+      // Files opened while Expedite runs: Windows starts a second Expedite, which hands them over.
+      unlisten.push(await listen("files-waiting", async () => take(await takeWaitingFiles())));
     }
+
+    unloadTimer = setInterval(() => unloadIdle(UNLOAD_AFTER), 60_000);
   });
 
-  onDestroy(() => unlistenDrop?.());
+  // Save the layout (debounced) whenever it changes, once the saved one has been restored.
+  $effect(() => {
+    if (ready) scheduleSave();
+  });
+
+  onDestroy(() => {
+    unlisten.forEach((fn) => fn());
+    clearInterval(unloadTimer);
+  });
 
   function onkeydown(event: KeyboardEvent) {
     const ctrl = event.ctrlKey || event.metaKey;
-    if (ctrl && event.key === ",") {
-      event.preventDefault();
+    if (!ctrl || modal.open > 0) return;
+    const key = event.key.toLowerCase();
+    const handled = () => event.preventDefault();
+
+    if (event.altKey && ["1", "2", "3"].includes(key)) {
+      handled();
+      focusPane(Number(key) - 1);
+    } else if (event.altKey) {
+      return;
+    } else if (key === ",") {
+      handled();
       showSettings = true;
-    } else if (ctrl && event.key.toLowerCase() === "o") {
-      event.preventDefault();
+    } else if (key === "o") {
+      handled();
       open();
-    } else if (ctrl && event.key.toLowerCase() === "w" && current) {
-      event.preventDefault();
-      current = null;
-    } else if (ctrl && event.shiftKey && event.key.toLowerCase() === "d") {
-      event.preventDefault();
+    } else if (key === "t" && event.shiftKey) {
+      handled();
+      reopenClosed();
+    } else if (key === "t") {
+      handled();
+      newTab();
+    } else if (key === "w" || key === "f4") {
+      handled();
+      const tab = activeTab();
+      if (tab) closeTab(tab.id);
+    } else if (key === "tab") {
+      handled();
+      cycleTab(event.shiftKey ? -1 : 1);
+    } else if (key === "pagedown" || key === "pageup") {
+      handled();
+      cycleTab(key === "pagedown" ? 1 : -1);
+    } else if (/^[1-9]$/.test(key) && !event.shiftKey) {
+      handled();
+      selectTab(Number(key));
+    } else if (key === "\\") {
+      handled();
+      split();
+    } else if (key === "d" && event.shiftKey) {
+      handled();
       showTimings = !showTimings;
     }
   }
@@ -131,31 +211,17 @@
     if (inTauri) return;
     event.preventDefault();
     dragging = false;
-    if (event.dataTransfer?.files.length) take(openBrowserFiles(event.dataTransfer.files));
+    if (event.dataTransfer?.files.length) take(openBrowserFiles(event.dataTransfer.files), paneAt(event.clientX, event.clientY));
   }
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="app">
-  <TitleBar title={current?.name ?? ""} onOpen={open} onSettings={() => (showSettings = true)} />
+  <TitleBar {title} onOpen={() => open()} onSettings={() => (showSettings = true)} />
 
   <main inert={modal.open > 0} {ondragover} ondragleave={() => (dragging = false)} {ondrop}>
-    {#if current}
-      {#key current.key}
-        {#await PdfView() then { default: View }}
-          <View file={current} onError={showError} onFirstPage={firstPage} />
-        {/await}
-      {/key}
-    {:else}
-      <div class="start">
-        <Mark size={72} />
-        <h1>Expedite</h1>
-        <p class="muted">Open a PDF, or drop one here.</p>
-        <button class="btn primary" onclick={open}><Icon name="folder-open" size={14} /> Open file…</button>
-        <p class="muted hint">Ctrl+O</p>
-      </div>
-    {/if}
+    <Workspace onOpen={(paneId) => open(paneId)} onError={showError} onFirstPage={firstPage} />
 
     {#if dragging}<div class="drop" aria-hidden="true">Drop to open</div>{/if}
 
@@ -171,6 +237,7 @@
       <div class="timings" role="status">
         <strong>Timings</strong>
         {#each timings as t, i (i)}<div>{t}</div>{:else}<div class="muted">Open a document.</div>{/each}
+        <div class="muted">{layout.panes.reduce((n, p) => n + p.tabs.filter((t) => t.loaded).length, 0)} tabs loaded</div>
       </div>
     {/if}
   </main>
@@ -194,33 +261,10 @@
     min-height: 0;
   }
 
-  .start {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 100%;
-    text-align: center;
-  }
-
-  h1 {
-    margin: 10px 0 0;
-    font-size: 28px;
-  }
-
-  p {
-    margin: 0 0 14px;
-  }
-
-  .hint {
-    margin-top: 2px;
-    font-size: 12px;
-  }
-
   .drop {
     position: absolute;
     inset: 8px;
+    z-index: 40;
     display: grid;
     place-items: center;
     border: 2px dashed var(--accent);

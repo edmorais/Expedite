@@ -7,7 +7,7 @@ pub mod state;
 use state::AppState;
 use std::sync::OnceLock;
 use std::time::Instant;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// When Expedite started, for timings measured from launch.
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -16,6 +16,19 @@ pub static STARTED: OnceLock<Instant> = OnceLock::new();
 pub fn run() {
     STARTED.get_or_init(Instant::now);
     tauri::Builder::default()
+        // One Expedite at a time: opening a file while it runs hands the file to the running
+        // window, which opens it in a tab. This plugin has to be registered first.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let paths = commands::documents_in_args(args.into_iter().map(Into::into), std::path::Path::new(&cwd));
+            if let Some(state) = app.try_state::<AppState>() {
+                state.add_waiting(paths);
+                let _ = app.emit("files-waiting", ());
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         // Reopens the window where it was: size, position, and maximized or not.
         .plugin(
@@ -61,6 +74,9 @@ pub fn run() {
             commands::launch_files,
             commands::pick_files,
             commands::log_timing,
+            commands::take_waiting_files,
+            commands::load_session,
+            commands::save_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Expedite");

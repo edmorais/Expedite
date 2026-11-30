@@ -7,6 +7,8 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 - **App shell:** Tauri 2, with a Rust backend in `src-tauri/` and a web UI shown in WebView2. No web server runs in release builds.
 - **UI:** Svelte 5 and TypeScript, built with Vite. SvelteKit 3 in single-page mode (static adapter). SvelteKit's options are passed to its Vite plugin in `vite.config.js`; there is no `svelte.config.js`.
 - **PDF:** [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) (Mozilla PDF.js): its `PDFViewer` component with Expedite's own toolbar (`src/lib/pdf/`). PDF.js loads on first use. Large files load by range: the UI asks the backend's `expedite` scheme (`src-tauri/src/files.rs`) for just the bytes PDF.js needs.
+- **Tabs and panes:** `src/lib/layout.svelte.ts` holds what is open where, and saves it (debounced) to the database's `session` table. The views are in `src/lib/workspace/`. Tabs are dragged with pointer events, because Tauri's handling of dropped files turns off HTML drag and drop inside the window on Windows.
+- **One instance:** `tauri-plugin-single-instance` hands files from a second launch to the running window (`files-waiting` event, `take_waiting_files` command).
 - **Data:** SQLite through `rusqlite`, in `%APPDATA%\Expedite\expedite.db`. Migrations are in `src-tauri/src/db/migrations`.
 - **Themes:** the color and type themes come from [Billy](https://github.com/edmorais/Billy) (`src/lib/theme.svelte.ts`).
 

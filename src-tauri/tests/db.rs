@@ -41,3 +41,13 @@ fn settings_round_trip_and_overwrite() {
         json!({ "display": { "textSize": 1.25 }, "theme": { "appearance": "dark" } })
     );
 }
+
+#[test]
+fn session_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = db::open(&dir.path().join("expedite.db")).unwrap();
+    assert_eq!(db::session::load(&conn).unwrap(), None);
+    db::session::save(&conn, &json!({ "panes": [1] })).unwrap();
+    db::session::save(&conn, &json!({ "panes": [1, 2] })).unwrap();
+    assert_eq!(db::session::load(&conn).unwrap(), Some(json!({ "panes": [1, 2] })));
+}

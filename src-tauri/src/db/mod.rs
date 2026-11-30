@@ -1,5 +1,6 @@
 //! Expedite's SQLite database: opening, configuration and schema migrations.
 
+pub mod session;
 pub mod settings;
 
 use crate::error::Result;

@@ -65,3 +65,12 @@ fn same_file_gets_same_id_and_other_types_are_refused() {
     std::fs::write(&txt, "x").unwrap();
     assert!(registry.register(&txt).is_err());
 }
+
+#[test]
+fn documents_in_args_skips_the_program_and_other_arguments() {
+    use expedite_lib::commands::documents_in_args;
+    let cwd = std::path::Path::new(r"C:\work");
+    let args = ["expedite.exe", "--flag", "book.EPUB", r"D:\docs\a.pdf", "notes.txt"].map(std::ffi::OsString::from);
+    let paths = documents_in_args(args, cwd);
+    assert_eq!(paths, vec![cwd.join("book.EPUB"), std::path::PathBuf::from(r"D:\docs\a.pdf")]);
+}

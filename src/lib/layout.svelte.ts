@@ -1,0 +1,374 @@
+// Panes and tabs: what is open where. Up to three panes side by side, each with its own tabs.
+// The layout is saved (debounced) whenever it changes, and comes back when Expedite starts.
+
+import { invoke } from "@tauri-apps/api/core";
+import { inTauri } from "./api";
+import { openPaths, type DocFile, type Kind } from "./documents";
+
+export const MAX_PANES = 3;
+
+/** Where a reader stands in a document. For PDFs, as PDF.js reports it. */
+export interface Position {
+  page: number;
+  /** "auto", "page-fit", "page-width", "page-actual", or a zoom factor. */
+  scale?: string | number;
+  left?: number;
+  top?: number;
+  rotation?: number;
+  scrollMode?: number;
+  spreadMode?: number;
+}
+
+export interface Tab {
+  id: string;
+  /** "start" is a new tab showing the start page. */
+  kind: Kind | "start";
+  path: string;
+  name: string;
+  position?: Position;
+  // The rest is not saved.
+  file: DocFile | null;
+  /** The file could not be found when the tab was restored. */
+  missing: boolean;
+  /** Has unsaved annotations; such a tab is never unloaded. */
+  modified: boolean;
+  /** Its view exists (it was shown and has not been unloaded since). */
+  loaded: boolean;
+  /** When it was last hidden, for suspending and unloading (ms, performance.now()). */
+  hiddenAt: number;
+}
+
+export interface Pane {
+  id: string;
+  tabs: Tab[];
+  active: string | null;
+  /** Share of the window's width, 0..1. */
+  size: number;
+}
+
+let counter = 0;
+const newId = (prefix: string) => `${prefix}${++counter}`;
+
+function startTab(): Tab {
+  return { id: newId("t"), kind: "start", path: "", name: "New tab", file: null, missing: false, modified: false, loaded: true, hiddenAt: 0 };
+}
+
+function fileTab(file: DocFile, position?: Position): Tab {
+  return { id: newId("t"), kind: file.kind, path: file.path, name: file.name, position, file, missing: false, modified: false, loaded: false, hiddenAt: 0 };
+}
+
+function newPane(tabs: Tab[] = [startTab()], size = 1): Pane {
+  return { id: newId("p"), tabs, active: tabs[0]?.id ?? null, size };
+}
+
+const first = newPane();
+export const layout = $state({ panes: [first] as Pane[], focus: first.id });
+
+// Finding things
+
+export function focusedPane(): Pane {
+  return layout.panes.find((p) => p.id === layout.focus) ?? layout.panes[0];
+}
+
+export function activeTab(pane: Pane = focusedPane()): Tab | undefined {
+  return pane.tabs.find((t) => t.id === pane.active);
+}
+
+function paneOf(tabId: string): Pane | undefined {
+  return layout.panes.find((p) => p.tabs.some((t) => t.id === tabId));
+}
+
+// Tabs
+
+export function activate(paneId: string, tabId: string) {
+  const pane = layout.panes.find((p) => p.id === paneId);
+  if (!pane) return;
+  const before = activeTab(pane);
+  if (before && before.id !== tabId) before.hiddenAt = performance.now();
+  pane.active = tabId;
+  const tab = activeTab(pane);
+  if (tab) tab.loaded = true;
+  layout.focus = paneId;
+}
+
+/** Opens files as tabs in a pane (the focused one by default), showing the last. */
+export function openFiles(files: DocFile[], paneId = layout.focus) {
+  const pane = layout.panes.find((p) => p.id === paneId) ?? focusedPane();
+  let last: Tab | undefined;
+  for (const file of files) {
+    const tab = fileTab(file);
+    const current = activeTab(pane);
+    // A new tab's start page gives way to the file opened from it.
+    if (current?.kind === "start") pane.tabs[pane.tabs.indexOf(current)] = tab;
+    else pane.tabs.splice(current ? pane.tabs.indexOf(current) + 1 : pane.tabs.length, 0, tab);
+    pane.active = tab.id;
+    last = tab;
+  }
+  if (last) activate(pane.id, last.id);
+}
+
+export function newTab(paneId = layout.focus) {
+  const pane = layout.panes.find((p) => p.id === paneId) ?? focusedPane();
+  const tab = startTab();
+  const current = activeTab(pane);
+  pane.tabs.splice(current ? pane.tabs.indexOf(current) + 1 : pane.tabs.length, 0, tab);
+  activate(pane.id, tab.id);
+}
+
+interface Closed {
+  tab: Tab;
+  paneIndex: number;
+  index: number;
+}
+const closed: Closed[] = [];
+
+export function closeTab(tabId: string) {
+  const pane = paneOf(tabId);
+  if (!pane) return;
+  const index = pane.tabs.findIndex((t) => t.id === tabId);
+  const [tab] = pane.tabs.splice(index, 1);
+  if (tab.kind !== "start") {
+    closed.push({ tab: { ...tab, loaded: false, modified: false }, paneIndex: layout.panes.indexOf(pane), index });
+    if (closed.length > 20) closed.shift();
+  }
+  if (pane.tabs.length === 0) {
+    // The last tab of a pane closes the pane, unless it is the only one.
+    if (layout.panes.length > 1) return removePane(pane.id);
+    pane.tabs.push(startTab());
+  }
+  if (pane.active === tabId) {
+    const next = pane.tabs[Math.min(index, pane.tabs.length - 1)];
+    activate(pane.id, next.id);
+  }
+}
+
+export function reopenClosed() {
+  const last = closed.pop();
+  if (!last) return;
+  const pane = layout.panes[Math.min(last.paneIndex, layout.panes.length - 1)];
+  const tab = { ...last.tab, id: newId("t") };
+  const current = activeTab(pane);
+  if (current?.kind === "start" && pane.tabs.length === 1) pane.tabs = [tab];
+  else pane.tabs.splice(Math.min(last.index, pane.tabs.length), 0, tab);
+  activate(pane.id, tab.id);
+}
+
+/** The next (1) or previous (-1) tab in the focused pane, wrapping round. */
+export function cycleTab(step: number) {
+  const pane = focusedPane();
+  const i = pane.tabs.findIndex((t) => t.id === pane.active);
+  const next = pane.tabs[(i + step + pane.tabs.length) % pane.tabs.length];
+  if (next) activate(pane.id, next.id);
+}
+
+/** The nth tab (1-based) of the focused pane; 9 is always the last. */
+export function selectTab(n: number) {
+  const pane = focusedPane();
+  const tab = n === 9 ? pane.tabs.at(-1) : pane.tabs[n - 1];
+  if (tab) activate(pane.id, tab.id);
+}
+
+// Panes
+
+function removePane(paneId: string) {
+  const i = layout.panes.findIndex((p) => p.id === paneId);
+  if (i < 0 || layout.panes.length === 1) return;
+  const [gone] = layout.panes.splice(i, 1);
+  // Its neighbour takes its width.
+  layout.panes[Math.max(0, i - 1)].size += gone.size;
+  if (layout.focus === paneId) layout.focus = layout.panes[Math.max(0, i - 1)].id;
+}
+
+/** A tab's copy, for showing the same document in another pane. */
+function copyTab(tab: Tab): Tab {
+  return { ...tab, id: newId("t"), loaded: false, modified: false };
+}
+
+/**
+ * Adds a pane next to `paneId` (`side` 1 for right, 0 for left) holding `tab`. With no tab, it
+ * shows a copy of the pane's active tab. Does nothing once there are three panes.
+ */
+export function split(paneId = layout.focus, side: 0 | 1 = 1, tab?: Tab): Pane | undefined {
+  if (layout.panes.length >= MAX_PANES) return;
+  const i = layout.panes.findIndex((p) => p.id === paneId);
+  if (i < 0) return;
+  const source = layout.panes[i];
+  const current = activeTab(source);
+  const content = tab ?? (current && current.kind !== "start" ? copyTab(current) : startTab());
+  const pane = newPane([content], 0);
+  layout.panes.splice(i + side, 0, pane);
+  equalize();
+  activate(pane.id, content.id);
+  return pane;
+}
+
+export function equalize() {
+  for (const p of layout.panes) p.size = 1 / layout.panes.length;
+}
+
+export function focusPane(index: number) {
+  const pane = layout.panes[index];
+  if (pane) layout.focus = pane.id;
+}
+
+/** Moves the divider after pane `index` so that pane takes `size` of the width (shared with the next). */
+export function resizeAt(index: number, size: number) {
+  const a = layout.panes[index];
+  const b = layout.panes[index + 1];
+  if (!a || !b) return;
+  const total = a.size + b.size;
+  const min = 0.15;
+  a.size = Math.min(total - min, Math.max(min, size));
+  b.size = total - a.size;
+}
+
+/**
+ * Moves a tab to another place: into `toPane` at `index`, or into a new pane beside it
+ * (`side` 0 for left, 1 for right). Copying (with Ctrl) leaves the original where it was.
+ */
+export function moveTab(tabId: string, target: { pane: string; index?: number; side?: 0 | 1 }, copy = false) {
+  const from = paneOf(tabId);
+  const to = layout.panes.find((p) => p.id === target.pane);
+  if (!from || !to) return;
+  const tab = from.tabs.find((t) => t.id === tabId)!;
+
+  if (target.side !== undefined) {
+    if (layout.panes.length >= MAX_PANES) return;
+    // Splitting a pane's only tab off itself would leave it empty: nothing to do.
+    if (!copy && from === to && from.tabs.length === 1) return;
+    const moving = copy ? copyTab(tab) : tab;
+    if (!copy) detach(from, tab);
+    const toIndex = layout.panes.indexOf(to);
+    const pane = newPane([moving], 0);
+    layout.panes.splice(toIndex + target.side, 0, pane);
+    if (!copy && from.tabs.length === 0) removePane(from.id);
+    equalize();
+    activate(pane.id, moving.id);
+    return;
+  }
+
+  const moving = copy ? copyTab(tab) : tab;
+  let index = target.index ?? to.tabs.length;
+  if (!copy) {
+    const oldIndex = from.tabs.indexOf(tab);
+    if (from === to && oldIndex < index) index--;
+    detach(from, tab);
+  }
+  // A lone start page in the target gives way.
+  if (to.tabs.length === 1 && to.tabs[0].kind === "start" && to !== from) {
+    to.tabs = [moving];
+  } else {
+    to.tabs.splice(Math.min(index, to.tabs.length), 0, moving);
+  }
+  if (!copy && from !== to && from.tabs.length === 0) removePane(from.id);
+  activate(to.id, moving.id);
+}
+
+/** Takes a tab out of its pane, choosing the pane's next active tab. */
+function detach(pane: Pane, tab: Tab) {
+  const i = pane.tabs.indexOf(tab);
+  pane.tabs.splice(i, 1);
+  if (pane.active === tab.id) pane.active = pane.tabs[Math.min(i, pane.tabs.length - 1)]?.id ?? null;
+}
+
+// Positions and state reported by views
+
+export function setPosition(tabId: string, position: Position) {
+  const tab = paneOf(tabId)?.tabs.find((t) => t.id === tabId);
+  if (tab) tab.position = position;
+}
+
+export function setModified(tabId: string, modified: boolean) {
+  const tab = paneOf(tabId)?.tabs.find((t) => t.id === tabId);
+  if (tab) tab.modified = modified;
+}
+
+/** Unloads tabs hidden for longer than `after` ms (keeping their position), unless they have
+ *  unsaved changes. Their view comes back, at the same place, when shown. */
+export function unloadIdle(after: number) {
+  const now = performance.now();
+  for (const pane of layout.panes) {
+    for (const tab of pane.tabs) {
+      if (tab.id !== pane.active && tab.loaded && !tab.modified && tab.kind !== "start" && now - tab.hiddenAt > after) {
+        tab.loaded = false;
+      }
+    }
+  }
+}
+
+// Saving and restoring
+
+interface SavedTab {
+  kind: Tab["kind"];
+  path: string;
+  name: string;
+  position?: Position;
+}
+
+interface SavedLayout {
+  version: 1;
+  focus: number;
+  panes: { size: number; active: number; tabs: SavedTab[] }[];
+}
+
+function snapshot(): SavedLayout {
+  return {
+    version: 1,
+    focus: Math.max(0, layout.panes.findIndex((p) => p.id === layout.focus)),
+    panes: layout.panes.map((p) => ({
+      size: p.size,
+      active: Math.max(0, p.tabs.findIndex((t) => t.id === p.active)),
+      tabs: p.tabs.map((t) => ({ kind: t.kind, path: t.path, name: t.name, position: t.position ? { ...t.position } : undefined })),
+    })),
+  };
+}
+
+/** Restores the saved layout. Files are registered again; ones that are gone show as missing.
+ *  Only the active tab of each pane loads now; the others load when shown. */
+export async function restore(saved: unknown): Promise<void> {
+  const s = saved as SavedLayout | null;
+  if (!s || s.version !== 1 || !Array.isArray(s.panes) || !s.panes.length) return;
+  const paths = [...new Set(s.panes.flatMap((p) => p.tabs.filter((t) => t.kind !== "start" && t.path).map((t) => t.path)))];
+  const opened = paths.length && inTauri ? await openPaths(paths) : { files: [], errors: [] };
+  const byPath = new Map(opened.files.map((f) => [f.path.toLowerCase(), f]));
+
+  const panes: Pane[] = s.panes.slice(0, MAX_PANES).map((p) => {
+    const tabs: Tab[] = p.tabs.map((t) => {
+      if (t.kind === "start") return startTab();
+      const file = byPath.get(t.path.toLowerCase()) ?? null;
+      if (file) return fileTab(file, t.position);
+      return { id: newId("t"), kind: t.kind, path: t.path, name: t.name, position: t.position, file: null, missing: true, modified: false, loaded: false, hiddenAt: 0 };
+    });
+    if (!tabs.length) tabs.push(startTab());
+    const pane = newPane(tabs, p.size);
+    pane.active = tabs[Math.min(p.active, tabs.length - 1)].id;
+    return pane;
+  });
+  const total = panes.reduce((n, p) => n + p.size, 0) || 1;
+  for (const p of panes) p.size = p.size / total;
+  layout.panes = panes;
+  const focus = panes[Math.min(s.focus, panes.length - 1)];
+  layout.focus = focus.id;
+  for (const p of panes) {
+    const t = activeTab(p);
+    if (t) t.loaded = true;
+  }
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSaved = "";
+
+/** Saves the layout after changes settle. Call from an effect that reads `layout`. */
+export function scheduleSave() {
+  const json = JSON.stringify(snapshot());
+  if (json === lastSaved) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    lastSaved = json;
+    if (inTauri) invoke("save_session", { layout: JSON.parse(json) }).catch((err) => console.error(err));
+  }, 600);
+}
+
+export async function loadSession(): Promise<unknown> {
+  return inTauri ? invoke("load_session") : null;
+}

@@ -25,6 +25,7 @@ serde_json = "1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2"
 rfd = "0.18.0"
+tauri-plugin-single-instance = "2"
 
 # Small and fast release builds. See https://tauri.app/concept/size/
 [profile.release]

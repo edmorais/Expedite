@@ -7,14 +7,27 @@
   import { loadPdfjs, openPdf, type PDFDocumentProxy, type Pdfjs } from "./pdfjs";
   import Outline, { type OutlineNode } from "./Outline.svelte";
   import Thumbnails from "./Thumbnails.svelte";
+  import type { Position } from "$lib/layout.svelte";
 
   let {
     file,
+    visible = true,
+    active = true,
+    initial,
+    onPosition,
     onError,
     onFirstPage,
     onModified,
   }: {
     file: DocFile;
+    /** Shown on screen. Hidden views stop drawing and, after a while, drop their pages. */
+    visible?: boolean;
+    /** The view keyboard shortcuts go to: the shown tab of the focused pane. */
+    active?: boolean;
+    /** Where to open the document. */
+    initial?: Position;
+    /** Called as the reader moves around, with where it now stands. */
+    onPosition?: (position: Position) => void;
     onError: (message: string) => void;
     /** Called once, when the first page has been drawn, with the time it took to open. */
     onFirstPage?: (ms: number) => void;
@@ -131,9 +144,38 @@
     if (!bus || !viewer) return;
     let first = true;
     bus.on("pagesinit", () => {
-      viewer!.currentScaleValue = "auto";
+      const v = viewer!;
+      if (initial) {
+        if (initial.scrollMode !== undefined) v.scrollMode = initial.scrollMode;
+        if (initial.spreadMode !== undefined) v.spreadMode = initial.spreadMode;
+        if (initial.rotation) v.pagesRotation = initial.rotation;
+        v.currentScaleValue = String(initial.scale ?? "auto");
+        const pageNumber = Math.min(Math.max(1, initial.page || 1), v.pagesCount);
+        if (initial.top !== undefined || initial.left !== undefined) {
+          v.scrollPageIntoView({ pageNumber, destArray: [null, { name: "XYZ" }, initial.left ?? null, initial.top ?? null, null] });
+        } else {
+          v.currentPageNumber = pageNumber;
+        }
+      } else {
+        v.currentScaleValue = "auto";
+      }
       loading = false;
     });
+    bus.on(
+      "updateviewarea",
+      ({ location }: { location?: { pageNumber: number; scale: string | number; top: number; left: number; rotation: number } }) => {
+        if (!location || loading) return;
+        onPosition?.({
+          page: location.pageNumber,
+          scale: scalePreset && scalePreset !== "custom" && isNaN(Number(scalePreset)) ? scalePreset : location.scale,
+          top: Math.round(location.top),
+          left: Math.round(location.left),
+          rotation: location.rotation,
+          scrollMode: viewer!.scrollMode,
+          spreadMode: viewer!.spreadMode,
+        });
+      },
+    );
     bus.on("pagerendered", () => {
       if (!first) return;
       first = false;
@@ -175,6 +217,7 @@
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        if (!container.clientWidth) return; // Hidden.
         if (viewer && pageCount && ["auto", "page-fit", "page-width"].includes(scalePreset)) {
           viewer.currentScaleValue = scalePreset;
         }
@@ -186,6 +229,29 @@
       observer.disconnect();
     };
   });
+
+  // Hidden for a while, a view drops its drawn pages and PDF.js's cached page data, keeping only
+  // the document. Shown again, it draws the pages in view.
+  const SUSPEND_AFTER = 30_000;
+  $effect(() => {
+    if (visible) {
+      if (suspended && viewer) {
+        suspended = false;
+        viewer.update();
+      }
+      return;
+    }
+    const timer = setTimeout(suspend, SUSPEND_AFTER);
+    return () => clearTimeout(timer);
+  });
+
+  let suspended = false;
+  function suspend() {
+    if (!viewer || !doc) return;
+    for (const pageView of (viewer as unknown as { _pages: { reset(): void }[] })._pages) pageView.reset();
+    doc.cleanup();
+    suspended = true;
+  }
 
   onDestroy(() => {
     destroyed = true;
@@ -311,7 +377,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (!viewer || event.defaultPrevented) return;
+    if (!viewer || !active || !visible || event.defaultPrevented) return;
     const ctrl = event.ctrlKey || event.metaKey;
     if (ctrl && event.key.toLowerCase() === "f") {
       event.preventDefault();
@@ -411,7 +477,7 @@
       <button class="icon-btn" aria-label="Zoom in" title="Zoom in (Ctrl+=)" onclick={() => zoomBy(1)}><Icon name="plus" /></button>
     </div>
 
-    <div class="group">
+    <div class="group layout-group">
       <div class="menu-anchor">
         <button
           class="icon-btn"
@@ -444,7 +510,7 @@
           </div>
         {/if}
       </div>
-      <button class="icon-btn" aria-label="Rotate" title="Rotate clockwise" onclick={rotate}><Icon name="rotate" /></button>
+      <button class="icon-btn rotate" aria-label="Rotate" title="Rotate clockwise" onclick={rotate}><Icon name="rotate" /></button>
     </div>
 
     <div class="group tools" role="radiogroup" aria-label="Annotation tools">
@@ -554,6 +620,26 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    container-type: inline-size;
+  }
+
+  /* In narrow panes, the toolbar keeps what is used most. */
+  @container (max-width: 560px) {
+    .tools,
+    .rotate {
+      display: none !important;
+    }
+  }
+
+  @container (max-width: 420px) {
+    .count,
+    .layout-group {
+      display: none !important;
+    }
+
+    .zoom {
+      width: 84px !important;
+    }
   }
 
   .toolbar,
