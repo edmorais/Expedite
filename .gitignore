@@ -42,3 +42,6 @@ test-files/
 
 # PDF.js data files, copied by scripts/copy-pdfjs.mjs
 static/pdfjs/
+
+# foliate-js, fetched by scripts/fetch-foliate.mjs
+vendor/foliate-js/

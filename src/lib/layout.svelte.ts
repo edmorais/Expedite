@@ -7,9 +7,13 @@ import { openPaths, type DocFile, type Kind } from "./documents";
 
 export const MAX_PANES = 3;
 
-/** Where a reader stands in a document. For PDFs, as PDF.js reports it. */
+/** Where a reader stands in a document. PDFs use the page and the rest as PDF.js reports
+ *  them; books use a CFI (an EPUB location) and the fraction read. */
 export interface Position {
-  page: number;
+  page?: number;
+  cfi?: string;
+  /** 0..1, through the whole book. */
+  fraction?: number;
   /** "auto", "page-fit", "page-width", "page-actual", or a zoom factor. */
   scale?: string | number;
   left?: number;

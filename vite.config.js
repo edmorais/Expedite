@@ -9,12 +9,27 @@ import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
+/** foliate-js can show PDFs through its own copy of PDF.js, which Expedite does not ship (it
+ *  reads PDFs with its own PDF.js). This answers foliate's `import('./pdf.js')` with a stub. */
+/** @type {import("vite").Plugin} */
+const foliateWithoutPdf = {
+  name: "foliate-without-pdf",
+  enforce: "pre",
+  resolveId(id, importer) {
+    if (id === "./pdf.js" && importer?.replaceAll("\\", "/").includes("/vendor/foliate-js/")) return "virtual:foliate-pdf-stub";
+  },
+  load(id) {
+    if (id === "virtual:foliate-pdf-stub") return "export const makePDF = () => { throw new Error('Expedite reads PDFs with its own PDF.js.') }";
+  },
+};
+
 export default defineConfig(async () => ({
   plugins: [
+    foliateWithoutPdf,
     await sveltekit({
       preprocess: vitePreprocess(),
       adapter: adapter({ fallback: "index.html" }),
-      alias: { $lib: "src/lib" },
+      alias: { $lib: "src/lib", $foliate: "vendor/foliate-js" },
     }),
   ],
 

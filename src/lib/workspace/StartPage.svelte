@@ -9,7 +9,7 @@
 <div class="start">
   <Mark size={64} />
   <h1>Expedite</h1>
-  <p class="muted">Open a PDF, or drop one here.</p>
+  <p class="muted">Open a PDF or an e-book, or drop one here.</p>
   <button class="btn primary" onclick={onOpen}><Icon name="folder-open" size={14} /> Open file…</button>
   <p class="muted keys">Ctrl+O to open · Ctrl+T for a new tab · Ctrl+\ to split</p>
 </div>

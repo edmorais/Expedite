@@ -22,6 +22,7 @@
   } = $props();
 
   const PdfView = () => import("$lib/pdf/PdfView.svelte");
+  const BookView = () => import("$lib/books/BookView.svelte");
 
   let focused = $derived(layout.focus === pane.id);
   let target = $derived(drag.target && drag.target.pane === pane.id && !("index" in drag.target) ? drag.target : null);
@@ -57,11 +58,18 @@
               />
             {/await}
           {:else}
-            <div class="message">
-              <Icon name="book" size={20} />
-              <p>E-books open in a later version of Expedite.</p>
-              <p class="path">{tab.path}</p>
-            </div>
+            {#await BookView() then { default: View }}
+              <View
+                file={tab.file}
+                visible={shown}
+                active={shown && focused}
+                initial={tab.position}
+                onPosition={(p) => setPosition(tab.id, p)}
+                {onError}
+                onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
+                onFocus={() => (layout.focus = pane.id)}
+              />
+            {/await}
           {/if}
         </div>
       {/if}

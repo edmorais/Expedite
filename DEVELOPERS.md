@@ -7,6 +7,7 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 - **App shell:** Tauri 2, with a Rust backend in `src-tauri/` and a web UI shown in WebView2. No web server runs in release builds.
 - **UI:** Svelte 5 and TypeScript, built with Vite. SvelteKit 3 in single-page mode (static adapter). SvelteKit's options are passed to its Vite plugin in `vite.config.js`; there is no `svelte.config.js`.
 - **PDF:** [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) (Mozilla PDF.js): its `PDFViewer` component with Expedite's own toolbar (`src/lib/pdf/`). PDF.js loads on first use. Large files load by range: the UI asks the backend's `expedite` scheme (`src-tauri/src/files.rs`) for just the bytes PDF.js needs.
+- **Books:** [foliate-js](https://github.com/johnfactotum/foliate-js) for EPUB, MOBI, AZW3, FB2, FBZ and CBZ (`src/lib/books/`). It has no releases, so `scripts/fetch-foliate.mjs` fetches it at a pinned commit into `vendor/foliate-js` and checks the files against a pinned SHA-256. Zip-based books are read by range, like PDFs. Books render in iframes, so the theme's colors and the bundled fonts are passed in as a style sheet (`src/lib/books/prefs.svelte.ts`).
 - **Tabs and panes:** `src/lib/layout.svelte.ts` holds what is open where, and saves it (debounced) to the database's `session` table. The views are in `src/lib/workspace/`. Tabs are dragged with pointer events, because Tauri's handling of dropped files turns off HTML drag and drop inside the window on Windows.
 - **One instance:** `tauri-plugin-single-instance` hands files from a second launch to the running window (`files-waiting` event, `take_waiting_files` command).
 - **Data:** SQLite through `rusqlite`, in `%APPDATA%\Expedite\expedite.db`. Migrations are in `src-tauri/src/db/migrations`.
@@ -25,7 +26,9 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 npm install
 ```
 
-`npm run dev` and `npm run build` first copy PDF.js's data files (fonts, character maps, decoders, icons) into `static/pdfjs` with `scripts/copy-pdfjs.mjs`.
+`npm run dev` and `npm run build` first copy PDF.js's data files (fonts, character maps, decoders, icons) into `static/pdfjs` with `scripts/copy-pdfjs.mjs`, and fetch foliate-js with `scripts/fetch-foliate.mjs` (only the first time, or when its pinned commit changes).
+
+To update foliate-js, change `COMMIT` in `scripts/fetch-foliate.mjs`, run `node scripts/fetch-foliate.mjs --update` to print the new hash, read the changes upstream, and set `HASH`.
 
 ## Running
 
@@ -47,7 +50,13 @@ node scripts/make-test-pdf.mjs test-files/sample.pdf 60
 node scripts/make-test-pdf.mjs test-files/huge.pdf 400 500
 ```
 
-Then open http://localhost:1420/?open=C:/path/to/Expedite/test-files/sample.pdf. The second file is 500 MB of unused padding around 400 pages, for checking that large files open as fast as small ones.
+For test books (an EPUB with footnotes, an FB2, an FBZ and a comic):
+
+```powershell
+node scripts/make-test-books.mjs
+```
+
+Then open http://localhost:1420/?open=C:/path/to/Expedite/test-files/sample.pdf. Repeat `?open=` to open several files. The second PDF is 500 MB of unused padding around 400 pages, for checking that large files open as fast as small ones.
 
 To try a build without touching your own settings and history, set `EXPEDITE_DATA_DIR` to an empty folder before starting Expedite:
 

@@ -23,6 +23,8 @@ export interface DocFile {
   modified: number;
   /** Bytes from `begin` up to, but not including, `end`. */
   read(begin: number, end: number): Promise<Uint8Array>;
+  /** The whole file, as a File (for readers that need one). */
+  blob(): Promise<File>;
 }
 
 interface OpenedFile {
@@ -53,6 +55,11 @@ function fromBackend(file: OpenedFile): DocFile {
       if (!res.ok) throw new Error(`Could not read ${file.name}: ${res.status} ${await res.text()}`);
       return new Uint8Array(await res.arrayBuffer());
     },
+    async blob() {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Could not read ${file.name}: ${res.status} ${await res.text()}`);
+      return new File([await res.blob()], file.name);
+    },
   };
 }
 
@@ -70,6 +77,9 @@ function fromBrowserFile(file: File): DocFile | null {
     modified: file.lastModified,
     async read(begin, end) {
       return new Uint8Array(await file.slice(begin, end).arrayBuffer());
+    },
+    async blob() {
+      return file;
     },
   };
 }

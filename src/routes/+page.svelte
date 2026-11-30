@@ -5,6 +5,7 @@
   import { api, inTauri } from "$lib/api";
   import { applyTheme, readThemeSettings } from "$lib/theme.svelte";
   import { initDisplay } from "$lib/display.svelte";
+  import { initBookPrefs } from "$lib/books/prefs.svelte";
   import { modal } from "$lib/modal.svelte";
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "$lib/documents";
   import {
@@ -92,6 +93,10 @@
         import("$lib/pdf/PdfView.svelte");
         import("$lib/pdf/pdfjs").then((m) => m.loadPdfjs());
       }
+      if (l.files.some((f) => f.kind !== "pdf")) {
+        import("$lib/books/BookView.svelte");
+        import("$lib/books/foliate").then((m) => m.loadFoliate());
+      }
     });
     const session = loadSession().catch(() => null);
     try {
@@ -99,6 +104,7 @@
       version = v;
       applyTheme(readThemeSettings(settings.theme as Record<string, unknown> | undefined));
       initDisplay(settings.display);
+      initBookPrefs(settings.books);
     } catch (err) {
       showError(String(err));
     }
