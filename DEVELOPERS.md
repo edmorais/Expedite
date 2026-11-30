@@ -92,13 +92,17 @@ Type-check the UI with `npm run check`.
 
 ## Icons
 
-The app icon is drawn in `src-tauri/icons/icon-source.svg`; the mark inside the app is `src/lib/components/Mark.svelte`, which takes the theme's accent color. After changing the icon:
+`scripts/make-icons.mjs` draws the app icon (`src-tauri/icons/icon-source.svg`) and the mark used inside the app (`static/expedite-mark.svg`): a stack of books leaning forward with speed lines, in Billy's colors, on a deep-blue tile with Billy's gradient and emboss. After changing it:
+
+```powershell
+node scripts/make-icons.mjs
+```
 
 ```powershell
 npm run tauri icon src-tauri/icons/icon-source.svg
 ```
 
-Then delete the `android` and `ios` folders that the command also creates in `src-tauri/icons`.
+Then delete the `android` and `ios` folders that the second command also creates in `src-tauri/icons`, and copy `src-tauri/icons/32x32.png` to `static/favicon.png`.
 
 ## Building
 
