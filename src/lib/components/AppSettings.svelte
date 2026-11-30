@@ -22,6 +22,8 @@
   } from "#lib/theme.svelte.ts";
   import { display, setTextSize, textSizes } from "#lib/display.svelte.ts";
   import { pagePrefs, setPagePrefs, type DarkPdf } from "#lib/pages.svelte.ts";
+  import { fileTypes, openDefaultApps, setFileType, type FileType } from "#lib/filetypes.ts";
+  import { checkForUpdates, installUpdate, setAutoUpdates, updates } from "#lib/updates.svelte.ts";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import Mark from "./Mark.svelte";
@@ -43,6 +45,8 @@
   const pages: NavPage[] = [
     { id: "appearance", label: "Appearance", icon: "palette" },
     { id: "reading", label: "Reading", icon: "book" },
+    { id: "files", label: "File types", icon: "file" },
+    { id: "updates", label: "Updates", icon: "sync" },
     { id: "about", label: "About", icon: "info" },
   ];
   let page = $state(untrack(() => initialPage) ?? lastPage);
@@ -78,6 +82,26 @@
     { id: "invert", label: "Invert", hint: "Light text on dark pages. Images invert too." },
     { id: "original", label: "Original", hint: "Pages keep their own colors." },
   ];
+
+  // File types: read from Windows when the section shows.
+  let types: FileType[] = $state([]);
+  let typesError = $state("");
+  $effect(() => {
+    if (page !== "files" || !inTauri) return;
+    fileTypes().then((t) => (types = t)).catch((err) => (typesError = String(err)));
+  });
+
+  async function toggleType(kind: string, on: boolean) {
+    typesError = "";
+    try {
+      types = await setFileType(kind, on);
+    } catch (err) {
+      typesError = String(err);
+      types = await fileTypes().catch(() => types);
+    }
+  }
+
+  const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
   const appearances: { id: Appearance; label: string }[] = [
     { id: "system", label: "Follow Windows" },
@@ -247,6 +271,67 @@
           </div>
           <p class="hint">In dark mode, books use the theme's dark colors. Fonts, spacing and columns are in each book's text menu.</p>
         </section>
+      {:else if page === "files"}
+        <section>
+          <h3>Open with Expedite</h3>
+          {#if !inTauri}
+            <p class="hint">File types are set in the Expedite app.</p>
+          {:else}
+            <div class="types">
+              {#each types as t (t.kind)}
+                <label class="check">
+                  <input type="checkbox" checked={t.registered} onchange={(e) => toggleType(t.kind, e.currentTarget.checked)} />
+                  <span>{t.label}</span>
+                  <span class="muted ext">.{t.kind}</span>
+                </label>
+              {/each}
+            </div>
+            {#if typesError}<p class="hint warn">{typesError}</p>{/if}
+            <p class="hint">
+              Checked types list Expedite in File Explorer's "Open with" menu. Expedite never takes a type over:
+              Windows asks you, or you choose below.
+            </p>
+          {/if}
+        </section>
+        <section>
+          <h3>Default app</h3>
+          <button class="btn" disabled={!inTauri} onclick={() => openDefaultApps().catch((err) => onError(String(err)))}>
+            <Icon name="external" size={14} /> Make Expedite the default…
+          </button>
+          <p class="hint">Opens Windows' Default apps page for Expedite, where you choose the types it opens with a double-click.</p>
+        </section>
+      {:else if page === "updates"}
+        <section>
+          <h3>Updates</h3>
+          <label class="check">
+            <input type="checkbox" checked={updates.auto} onchange={(e) => setAutoUpdates(e.currentTarget.checked)} />
+            Check for updates automatically, once a day
+          </label>
+          <div class="update-row">
+            <button class="btn" onclick={checkForUpdates} disabled={!inTauri || updates.status === "checking" || updates.status === "downloading"}>
+              <Icon name="sync" size={14} /> Check now
+            </button>
+            <span class="hint inline" role="status">
+              {#if updates.status === "checking"}
+                Checking…
+              {:else if updates.status === "none"}
+                Expedite {version} is the latest version.
+              {:else if updates.status === "available"}
+                Expedite {updates.version} is available.
+              {:else if updates.status === "downloading"}
+                Downloading… {Math.round(updates.progress * 100)}%
+              {:else if updates.status === "error"}
+                Could not check for updates: {updates.error}
+              {:else if updates.lastCheck}
+                Last checked {when(updates.lastCheck)}.
+              {/if}
+            </span>
+            {#if updates.status === "available"}
+              <button class="btn primary" onclick={installUpdate}>Update and restart</button>
+            {/if}
+          </div>
+          <p class="hint">Updates come from Expedite's releases on GitHub, and are installed only when you choose to.</p>
+        </section>
       {:else}
         <section class="about">
           <h3>About</h3>
@@ -360,6 +445,39 @@
   .about-name {
     font-size: 15px;
     font-weight: 600;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .check input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .types {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px 16px;
+  }
+
+  .ext {
+    font-size: 12px;
+  }
+
+  .hint.warn {
+    color: var(--danger);
+  }
+
+  .update-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
   }
 
   .links {

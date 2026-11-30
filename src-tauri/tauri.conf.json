@@ -27,7 +27,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "Eduardo Morais",
     "copyright": "Copyright (c) 2026 Eduardo Morais",
     "shortDescription": "A fast PDF and EPUB reader",
@@ -46,7 +48,20 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIxMjk3ODU3Rjk3NDc1QTkKUldTcGRYVDVWM2dwc2VRVHU0THR4SHdib2pJM1pBblUvL3ppcStNTkNGdWQ1ZGErM3Q4RlprUlAK",
+      "endpoints": [
+        "https://github.com/edmorais/Expedite/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

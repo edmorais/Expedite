@@ -11,6 +11,8 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 - **Tabs and panes:** `src/lib/layout.svelte.ts` holds what is open where, and saves it (debounced) to the database's `session` table. The views are in `src/lib/workspace/`. Tabs are dragged with pointer events, because Tauri's handling of dropped files turns off HTML drag and drop inside the window on Windows.
 - **History:** `src-tauri/src/db/documents.rs` keeps every document opened, found by path or, after a rename or move, by fingerprint (a hash of its first and last 64 KB and its size). It holds positions, pins, titles and covers; covers are JPEGs in `%LOCALAPPDATA%\Expedite\covers`, made in the UI the first time a document opens and served at `http://expedite.localhost/cover/<fingerprint>.jpg`. Opening a file also adds it to Windows' recent documents, which the taskbar jump list shows once Expedite is registered for that file type (M7).
 - **Annotations:** PDFs use PDF.js's annotation editor; **Save** writes `saveDocument()`'s bytes into the file through a temporary file and a rename, after checking the file's modified time (`save_pdf`), then reopens it at the same place. Book highlights and notes are kept in the `book_annotations` table by history entry, drawn with foliate-js's overlayer, and exported as Markdown.
+- **File types:** `src-tauri/src/assoc.rs` registers Expedite per user (HKEY_CURRENT_USER): in each type's "Open with" list and in Expedite's Capabilities for Windows' Default apps page, without taking any type over. The installer runs `expedite.exe --register-file-types-once` after a first install (PDF and EPUB) and `--unregister-file-types` on uninstall (`src-tauri/windows/hooks.nsh`). Set `EXPEDITE_REGISTRY_ROOT` to another key of HKEY_CURRENT_USER (such as `Software\ExpediteTry`) to try this without registering anything.
+- **Updates:** Tauri's updater plugin checks `latest.json` on the latest GitHub release; updates must be signed with Expedite's key (public key in `tauri.conf.json`).
 - **One instance:** `tauri-plugin-single-instance` hands files from a second launch to the running window (`files-waiting` event, `take_waiting_files` command).
 - **Data:** SQLite through `rusqlite`, in `%APPDATA%\Expedite\expedite.db`. Migrations are in `src-tauri/src/db/migrations`.
 - **Themes:** the color and type themes come from [Billy](https://github.com/edmorais/Billy) (`src/lib/theme.svelte.ts`).
@@ -111,3 +113,24 @@ npm run tauri build
 ```
 
 The installer is written to `src-tauri/target/release/bundle/nsis/`. GitHub Actions builds it on every push to `main` (`.github/workflows/build.yml`) and keeps it as a downloadable artifact of the run.
+
+## Releasing
+
+Releases are signed for the updater. The private key is `%USERPROFILE%\.tauri\expedite.key` (no password), kept out of the repository; its contents are the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Without that key, installed copies of Expedite cannot be updated, so keep a backup.
+
+1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+2. Commit, then tag the commit with the same version and push the tag:
+
+```powershell
+git tag v0.1.0
+```
+
+```powershell
+git push origin v0.1.0
+```
+
+The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, runs the checks, builds and signs Expedite, and publishes a GitHub Release with the installer and `latest.json`.
+
+## License
+
+Expedite is released under the [MIT License](LICENSE). The third-party software it includes is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

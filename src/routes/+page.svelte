@@ -7,6 +7,7 @@
   import { initDisplay } from "#lib/display.svelte.ts";
   import { initBookPrefs } from "#lib/books/prefs.svelte.ts";
   import { initPagePrefs } from "#lib/pages.svelte.ts";
+  import { initUpdates, installUpdate, updates } from "#lib/updates.svelte.ts";
   import { modal } from "#lib/modal.svelte.ts";
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
   import {
@@ -183,6 +184,7 @@
       initDisplay(settings.display);
       initBookPrefs(settings.books);
       initPagePrefs(settings.pages);
+      initUpdates(settings.updates);
     } catch (err) {
       showError(String(err));
     }
@@ -339,6 +341,21 @@
       </div>
     {/if}
 
+    {#if (updates.status === "available" && updates.dismissed !== updates.version) || updates.status === "downloading"}
+      <div class="update" role="status">
+        {#if updates.status === "downloading"}
+          <span>Downloading Expedite {updates.version}… {Math.round(updates.progress * 100)}%. Expedite restarts when it is ready.</span>
+        {:else}
+          <span class="update-text">
+            <strong>Expedite {updates.version} is available.</strong>
+            {#if updates.notes}<span class="muted">{updates.notes}</span>{/if}
+          </span>
+          <button class="btn" onclick={() => (updates.dismissed = updates.version)}>Later</button>
+          <button class="btn primary" onclick={installUpdate}>Update and restart</button>
+        {/if}
+      </div>
+    {/if}
+
     {#if notices.current}
       <div class="notice" role="status"><Icon name="check" size={14} /> {notices.current}</div>
     {/if}
@@ -403,6 +420,36 @@
     color: var(--danger);
     box-shadow: var(--shadow);
     white-space: pre-line;
+  }
+
+  .update {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 35;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(520px, calc(100% - 24px));
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+  }
+
+  .update-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .update-text .muted {
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .notice {

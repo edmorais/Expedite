@@ -27,10 +27,13 @@ thiserror = "2"
 rfd = "0.18.0"
 tauri-plugin-single-instance = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 # Adds opened files to Windows' recent documents (the taskbar jump list).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+winreg = "0.56"
 
 # Small and fast release builds. See https://tauri.app/concept/size/
 [profile.release]

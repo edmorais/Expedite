@@ -2,7 +2,7 @@
 
 Expedite is a fast PDF and EPUB reader for Windows. It opens documents in tabs, shows two or three documents side by side, and remembers where you stopped. It shares its stack and its look with [Billy](https://github.com/edmorais/Billy).
 
-Status: agreed. M0 to M6 (skeleton, PDF reading, tabs and panes, books, history, annotations, dark pages and synced scrolling) are built.
+Status: agreed. M0 to M7 are built; the first release is v0.1.0.
 
 ## 1. Goals
 
@@ -34,7 +34,7 @@ Out of scope for the first version: a library or folder browser (that is Billy's
 | EPUB annotations | Highlights and notes are kept in Expedite's database, keyed to the book and stored as EPUB CFI ranges. The book file never changes. Export as Markdown. |
 | Look | Light, dark or follow Windows. Billy's twelve color themes and its font themes, including any installed font. |
 | Pages in dark mode | A setting: keep original pages, invert PDF pages (with images kept as they are), or tint pages to the theme. EPUB text always uses the theme's page colors. |
-| File types | The installer registers `.pdf` and `.epub`. Settings can also register `.mobi`, `.azw3`, `.fb2`, `.fbz` and `.cbz`. Windows does not let an app make itself the default, so Settings has a button that opens the Windows Default apps page. |
+| File types | The installer registers `.pdf` and `.epub` on a first install, in their "Open with" lists and Windows' Default apps page, without taking either over. Settings can also register `.mobi`, `.azw3`, `.fb2`, `.fbz` and `.cbz`, or remove any. Windows does not let an app make itself the default, so Settings has a button that opens the Windows Default apps page. Uninstalling removes every registration. |
 | Release | Per-user NSIS installer on GitHub Releases, built by GitHub Actions. The Tauri updater checks once a day and asks before installing. A setting turns this off. |
 | Language | English only. |
 

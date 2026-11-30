@@ -1,3 +1,4 @@
+pub mod assoc;
 pub mod commands;
 pub mod db;
 pub mod error;
@@ -30,6 +31,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Reopens the window where it was: size, position, and maximized or not.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -96,6 +99,9 @@ pub fn run() {
             commands::update_note,
             commands::delete_note,
             commands::export_notes,
+            commands::file_types,
+            commands::set_file_type,
+            commands::open_default_apps,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Expedite");

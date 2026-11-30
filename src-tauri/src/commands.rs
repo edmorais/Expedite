@@ -419,3 +419,33 @@ pub async fn export_notes(window: tauri::Window, name: String, markdown: String)
     files::write_new(&target, markdown.as_bytes())?;
     Ok(Some(target.to_string_lossy().into_owned()))
 }
+
+// File types and Windows' Default apps
+
+/// The document types Expedite can open from File Explorer, and whether it is registered for each.
+#[tauri::command]
+pub fn file_types() -> Vec<crate::assoc::FileType> {
+    crate::assoc::Registrar::from_env().file_types()
+}
+
+/// Registers Expedite for a type, or removes it. Gives every type's state after.
+#[tauri::command]
+pub fn set_file_type(kind: String, on: bool) -> Result<Vec<crate::assoc::FileType>> {
+    let registrar = crate::assoc::Registrar::from_env();
+    if on {
+        registrar.register(&kind, &std::env::current_exe()?)?;
+    } else {
+        registrar.unregister(&kind)?;
+    }
+    crate::assoc::notify_changed();
+    Ok(registrar.file_types())
+}
+
+/// Opens Windows' Default apps page for Expedite, where the user can make it the default.
+#[tauri::command]
+pub fn open_default_apps(app: tauri::AppHandle) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(format!("ms-settings:defaultapps?registeredAppUser={}", crate::assoc::APP_NAME), None::<&str>)
+        .map_err(|e| crate::error::Error::msg(format!("Could not open Windows' Default apps: {e}")))
+}
