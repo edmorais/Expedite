@@ -29,5 +29,7 @@ export default defineConfig(async () => ({
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     // 3. Don't watch the Rust sources.
     watch: { ignored: ["**/src-tauri/**"] },
+    // Test documents (see scripts/make-test-pdf.mjs), for ?open= in the development browser.
+    fs: { allow: ["test-files"] },
   },
 }));

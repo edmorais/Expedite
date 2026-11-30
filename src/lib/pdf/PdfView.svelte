@@ -1,0 +1,772 @@
+<script lang="ts">
+  // One PDF, read with PDF.js's PDFViewer component and Expedite's own toolbar, sidebar and
+  // find bar. PDF.js draws only the pages in view; the file loads by range (see pdfjs.ts).
+  import { onDestroy, onMount, tick } from "svelte";
+  import type { DocFile } from "$lib/documents";
+  import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import { loadPdfjs, openPdf, type PDFDocumentProxy, type Pdfjs } from "./pdfjs";
+  import Outline, { type OutlineNode } from "./Outline.svelte";
+  import Thumbnails from "./Thumbnails.svelte";
+
+  let {
+    file,
+    onError,
+    onFirstPage,
+    onModified,
+  }: {
+    file: DocFile;
+    onError: (message: string) => void;
+    /** Called once, when the first page has been drawn, with the time it took to open. */
+    onFirstPage?: (ms: number) => void;
+    /** Called when the annotations change, with whether there are unsaved changes. */
+    onModified?: (modified: boolean) => void;
+  } = $props();
+
+  type Viewer = InstanceType<Pdfjs["viewer"]["PDFViewer"]>;
+  type EventBus = InstanceType<Pdfjs["viewer"]["EventBus"]>;
+  type LinkService = InstanceType<Pdfjs["viewer"]["PDFLinkService"]>;
+
+  let container: HTMLDivElement;
+  let pageInput: HTMLInputElement | undefined = $state();
+  let findInput: HTMLInputElement | undefined = $state();
+
+  let pdfjs: Pdfjs | null = $state.raw(null);
+  let viewer: Viewer | null = null;
+  let bus: EventBus | null = null;
+  let links: LinkService | null = null;
+  let task: Awaited<ReturnType<typeof openPdf>> | null = null;
+  let doc: PDFDocumentProxy | null = $state.raw(null);
+  let destroyed = false;
+
+  let loading = $state(true);
+  let failed = $state("");
+  let pageCount = $state(0);
+  let page = $state(1);
+  let pageText = $state("1");
+  let scale = $state(1);
+  let scalePreset = $state("auto");
+  let rotation = $state(0);
+  let scrollMode = $state(0);
+  let spreadMode = $state(0);
+  let editorMode = $state(0);
+
+  let sidebarOpen = $state(false);
+  let sidebarTab: "pages" | "outline" = $state("pages");
+  let outline: OutlineNode[] = $state([]);
+
+  let findOpen = $state(false);
+  let query = $state("");
+  let caseSensitive = $state(false);
+  let entireWord = $state(false);
+  let findStatus = $state("");
+  let matches = $state({ current: 0, total: 0 });
+
+  let passwordPrompt: { retry: boolean; submit: (pw: string) => void } | null = $state(null);
+  let password = $state("");
+
+  let menu: "layout" | null = $state(null);
+
+  const zoomPresets = [
+    { value: "auto", label: "Automatic" },
+    { value: "page-fit", label: "Page fit" },
+    { value: "page-width", label: "Page width" },
+    { value: "page-actual", label: "Actual size" },
+  ];
+  const zoomSteps = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+
+  onMount(async () => {
+    const started = performance.now();
+    try {
+      pdfjs = await loadPdfjs();
+      const { EventBus, PDFLinkService, PDFFindController, PDFViewer } = pdfjs.viewer;
+      bus = new EventBus();
+      links = new PDFLinkService({ eventBus: bus });
+      const findController = new PDFFindController({ eventBus: bus, linkService: links });
+      viewer = new PDFViewer({
+        container,
+        eventBus: bus,
+        linkService: links,
+        findController,
+        // Turns on PDF.js's annotation editor; tools are chosen with `annotationEditorMode`.
+        annotationEditorMode: pdfjs.lib.AnnotationEditorType.NONE,
+        annotationEditorHighlightColors: "yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F",
+        imageResourcesPath: "/pdfjs/images/",
+        removePageBorders: false,
+      });
+      links.setViewer(viewer);
+      listen(started);
+
+      task = await openPdf(file);
+      task.onPassword = (submit: (pw: string) => void, reason: number) => {
+        password = "";
+        passwordPrompt = { retry: reason === pdfjs!.lib.PasswordResponses.INCORRECT_PASSWORD, submit };
+      };
+      const opened = await task.promise;
+      if (destroyed) return;
+      doc = opened;
+      passwordPrompt = null;
+      pageCount = opened.numPages;
+      viewer.setDocument(opened);
+      links.setDocument(opened);
+      const storage = opened.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void };
+      storage.onSetModified = () => onModified?.(true);
+      storage.onResetModified = () => onModified?.(false);
+      opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
+    } catch (err) {
+      if (destroyed) return;
+      loading = false;
+      failed = describe(err);
+      onError(`${file.name}: ${failed}`);
+    }
+  });
+
+  function describe(err: unknown): string {
+    const name = (err as { name?: string })?.name;
+    if (name === "InvalidPDFException") return "This file is damaged or is not a PDF.";
+    if (name === "PasswordException") return "This PDF needs a password.";
+    return String((err as Error)?.message ?? err);
+  }
+
+  function listen(started: number) {
+    if (!bus || !viewer) return;
+    let first = true;
+    bus.on("pagesinit", () => {
+      viewer!.currentScaleValue = "auto";
+      loading = false;
+    });
+    bus.on("pagerendered", () => {
+      if (!first) return;
+      first = false;
+      onFirstPage?.(performance.now() - started);
+    });
+    bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
+      page = pageNumber;
+      if (document.activeElement !== pageInput) pageText = String(pageNumber);
+    });
+    bus.on("scalechanging", ({ scale: s, presetValue }: { scale: number; presetValue?: string }) => {
+      scale = s;
+      scalePreset = presetValue ?? "";
+    });
+    bus.on("rotationchanging", ({ pagesRotation }: { pagesRotation: number }) => (rotation = pagesRotation));
+    bus.on("scrollmodechanged", ({ mode }: { mode: number }) => (scrollMode = mode));
+    bus.on("spreadmodechanged", ({ mode }: { mode: number }) => (spreadMode = mode));
+    bus.on("annotationeditormodechanged", ({ mode }: { mode: number }) => (editorMode = mode));
+    bus.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
+      matches = matchesCount;
+    });
+    bus.on(
+      "updatefindcontrolstate",
+      ({ state, previous, matchesCount }: { state: number; previous?: boolean; matchesCount: { current: number; total: number } }) => {
+        const S = pdfjs!.viewer.FindState;
+        matches = matchesCount;
+        findStatus =
+          state === S.NOT_FOUND ? "Not found"
+          : state === S.WRAPPED ? (previous ? "Continued from the end" : "Continued from the start")
+          : state === S.PENDING ? "Searching…"
+          : "";
+      },
+    );
+  }
+
+  // When the view changes size (the sidebar opens, the window resizes), fitted zooms fit again.
+  $effect(() => {
+    if (!container) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (viewer && pageCount && ["auto", "page-fit", "page-width"].includes(scalePreset)) {
+          viewer.currentScaleValue = scalePreset;
+        }
+      });
+    });
+    observer.observe(container);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  });
+
+  onDestroy(() => {
+    destroyed = true;
+    if (viewer) viewer.setDocument(null as unknown as PDFDocumentProxy);
+    task?.destroy();
+  });
+
+  // Navigation
+
+  function goTo(n: number) {
+    if (!viewer || !pageCount) return;
+    viewer.currentPageNumber = Math.min(pageCount, Math.max(1, Math.round(n)));
+  }
+
+  function submitPage() {
+    const n = Number(pageText);
+    if (Number.isFinite(n)) goTo(n);
+    pageText = String(page);
+    pageInput?.blur();
+  }
+
+  function goToOutline(item: OutlineNode) {
+    if (item.dest) links?.goToDestination(item.dest as string);
+  }
+
+  // Zoom
+
+  function setZoom(value: string) {
+    if (!viewer) return;
+    viewer.currentScaleValue = value;
+  }
+
+  function zoomBy(steps: number, origin?: [number, number]) {
+    viewer?.updateScale({ steps, origin, drawingDelay: 300 });
+  }
+
+  function onwheel(event: WheelEvent) {
+    if (!event.ctrlKey || !viewer) return;
+    event.preventDefault();
+    // Mouse wheels move in steps of about 100; touchpad pinches in small fractions.
+    viewer.updateScale({ scaleFactor: Math.exp(-event.deltaY / 300), origin: [event.clientX, event.clientY], drawingDelay: 300 });
+  }
+
+  let zoomLabel = $derived(`${Math.round(scale * 100)}%`);
+
+  // Layout
+
+  function setScroll(mode: number) {
+    if (viewer) viewer.scrollMode = mode;
+    menu = null;
+  }
+
+  function setSpread(mode: number) {
+    if (viewer) viewer.spreadMode = mode;
+    menu = null;
+  }
+
+  function rotate() {
+    if (viewer) viewer.pagesRotation = (viewer.pagesRotation + 90) % 360;
+  }
+
+  // Find
+
+  async function openFind() {
+    findOpen = true;
+    await tick();
+    findInput?.focus();
+    findInput?.select();
+  }
+
+  function closeFind() {
+    findOpen = false;
+    bus?.dispatch("findbarclose", { source: null });
+    container?.focus();
+  }
+
+  function find(again: boolean, previous = false) {
+    if (!query) {
+      matches = { current: 0, total: 0 };
+      findStatus = "";
+    }
+    bus?.dispatch("find", {
+      source: null,
+      type: again ? "again" : "",
+      query,
+      caseSensitive,
+      entireWord,
+      highlightAll: true,
+      findPrevious: previous,
+      matchDiacritics: false,
+    });
+  }
+
+  // Annotation tools (PDF.js's editor). Saving them comes in M5.
+
+  const tools: { id: keyof Pdfjs["lib"]["AnnotationEditorType"]; label: string; icon: IconName }[] = [
+    { id: "NONE", label: "Select", icon: "pointer" },
+    { id: "HIGHLIGHT", label: "Highlight", icon: "highlighter" },
+    { id: "FREETEXT", label: "Text", icon: "text" },
+    { id: "INK", label: "Draw", icon: "draw" },
+    { id: "STAMP", label: "Image", icon: "image" },
+  ];
+
+  function setTool(id: keyof Pdfjs["lib"]["AnnotationEditorType"]) {
+    if (!viewer || !pdfjs) return;
+    const mode = pdfjs.lib.AnnotationEditorType[id];
+    viewer.annotationEditorMode = { mode: editorMode === mode && id !== "NONE" ? pdfjs.lib.AnnotationEditorType.NONE : mode };
+  }
+
+  /** The PDF with its annotations, as bytes to save. */
+  export async function saveBytes(): Promise<Uint8Array | null> {
+    return doc ? doc.saveDocument() : null;
+  }
+
+  // For checking saves from the console during development; release builds drop this.
+  if (import.meta.env.DEV) (globalThis as unknown as { __expediteSave: typeof saveBytes }).__expediteSave = saveBytes;
+
+  // Keys
+
+  function typing(target: EventTarget | null) {
+    const el = target as HTMLElement | null;
+    return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (!viewer || event.defaultPrevented) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (ctrl && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      openFind();
+    } else if (event.key === "F3" || (ctrl && event.key.toLowerCase() === "g")) {
+      event.preventDefault();
+      if (!findOpen) openFind();
+      else find(true, event.shiftKey);
+    } else if (ctrl && (event.key === "=" || event.key === "+")) {
+      event.preventDefault();
+      zoomBy(1);
+    } else if (ctrl && event.key === "-") {
+      event.preventDefault();
+      zoomBy(-1);
+    } else if (ctrl && event.key === "0") {
+      event.preventDefault();
+      setZoom("auto");
+    } else if (event.key === "Escape" && findOpen) {
+      event.preventDefault();
+      closeFind();
+    } else if (typing(event.target)) {
+      return;
+    } else if (event.key === "Home" && !ctrl) {
+      event.preventDefault();
+      goTo(1);
+    } else if (event.key === "End" && !ctrl) {
+      event.preventDefault();
+      goTo(pageCount);
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      // Page by page, or when the whole page width is in view, arrows turn pages.
+      if (scrollMode === 3 || container.scrollWidth <= container.clientWidth) {
+        event.preventDefault();
+        viewer[event.key === "ArrowRight" ? "nextPage" : "previousPage"]();
+      }
+    }
+  }
+
+  const scrollModes: { mode: number; label: string; icon: IconName }[] = [
+    { mode: 0, label: "Vertical", icon: "scroll-vertical" },
+    { mode: 2, label: "Wrapped", icon: "scroll-wrapped" },
+    { mode: 1, label: "Horizontal", icon: "scroll-horizontal" },
+    { mode: 3, label: "Page by page", icon: "scroll-page" },
+  ];
+  const spreadModes = [
+    { mode: 0, label: "Single pages" },
+    { mode: 1, label: "Two pages (odd)" },
+    { mode: 2, label: "Two pages (even, like a book)" },
+  ];
+</script>
+
+<svelte:window {onkeydown} onclick={() => (menu = null)} />
+
+<div class="reader">
+  <div class="toolbar" role="toolbar" aria-label="Reader">
+    <div class="group">
+      <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Pages and outline" onclick={() => (sidebarOpen = !sidebarOpen)}>
+        <Icon name="sidebar" />
+      </button>
+    </div>
+
+    <div class="group">
+      <button class="icon-btn" aria-label="Previous page" title="Previous page" disabled={page <= 1} onclick={() => viewer?.previousPage()}>
+        <Icon name="chevron-up" />
+      </button>
+      <button class="icon-btn" aria-label="Next page" title="Next page" disabled={page >= pageCount} onclick={() => viewer?.nextPage()}>
+        <Icon name="chevron-down" />
+      </button>
+      <input
+        class="field page"
+        bind:this={pageInput}
+        bind:value={pageText}
+        aria-label="Page number"
+        inputmode="numeric"
+        onfocus={(e) => e.currentTarget.select()}
+        onblur={() => (pageText = String(page))}
+        onkeydown={(e) => {
+          if (e.key === "Enter") submitPage();
+          if (e.key === "Escape") {
+            pageText = String(page);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <span class="muted count">of {pageCount || "…"}</span>
+    </div>
+
+    <div class="group">
+      <button class="icon-btn" aria-label="Zoom out" title="Zoom out (Ctrl+-)" onclick={() => zoomBy(-1)}><Icon name="minus" /></button>
+      <select class="field zoom" aria-label="Zoom" value={scalePreset || "custom"} onchange={(e) => setZoom(e.currentTarget.value)}>
+        {#each zoomPresets as z (z.value)}<option value={z.value}>{z.label}</option>{/each}
+        <option disabled>──────</option>
+        {#each zoomSteps as s (s)}<option value={String(s)}>{Math.round(s * 100)}%</option>{/each}
+        {#if !scalePreset || !zoomPresets.some((z) => z.value === scalePreset)}
+          <option value="custom" hidden>{zoomLabel}</option>
+        {/if}
+      </select>
+      <button class="icon-btn" aria-label="Zoom in" title="Zoom in (Ctrl+=)" onclick={() => zoomBy(1)}><Icon name="plus" /></button>
+    </div>
+
+    <div class="group">
+      <div class="menu-anchor">
+        <button
+          class="icon-btn"
+          class:on={menu === "layout"}
+          aria-label="Page layout"
+          aria-haspopup="menu"
+          aria-expanded={menu === "layout"}
+          title="Page layout"
+          onclick={(e) => {
+            e.stopPropagation();
+            menu = menu === "layout" ? null : "layout";
+          }}
+        >
+          <Icon name={scrollModes.find((m) => m.mode === scrollMode)?.icon ?? "scroll-vertical"} />
+        </button>
+        {#if menu === "layout"}
+          <div class="menu" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (menu = null)}>
+            <div class="menu-title">Scrolling</div>
+            {#each scrollModes as m (m.mode)}
+              <button role="menuitemradio" aria-checked={scrollMode === m.mode} class:on={scrollMode === m.mode} onclick={() => setScroll(m.mode)}>
+                <Icon name={m.icon} size={14} />{m.label}
+              </button>
+            {/each}
+            <div class="menu-title">Pages</div>
+            {#each spreadModes as m (m.mode)}
+              <button role="menuitemradio" aria-checked={spreadMode === m.mode} class:on={spreadMode === m.mode} onclick={() => setSpread(m.mode)}>
+                <span class="check">{#if spreadMode === m.mode}<Icon name="check" size={14} />{/if}</span>{m.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <button class="icon-btn" aria-label="Rotate" title="Rotate clockwise" onclick={rotate}><Icon name="rotate" /></button>
+    </div>
+
+    <div class="group tools" role="radiogroup" aria-label="Annotation tools">
+      {#each tools as t (t.id)}
+        {@const on = pdfjs ? editorMode === pdfjs.lib.AnnotationEditorType[t.id] || (t.id === "NONE" && editorMode <= 0) : t.id === "NONE"}
+        <button class="icon-btn" class:on role="radio" aria-checked={on} aria-label={t.label} title={t.label} onclick={() => setTool(t.id)}>
+          <Icon name={t.icon} />
+        </button>
+      {/each}
+    </div>
+
+    <div class="spacer"></div>
+
+    <button class="icon-btn" class:on={findOpen} aria-label="Find" title="Find (Ctrl+F)" onclick={() => (findOpen ? closeFind() : openFind())}>
+      <Icon name="search" />
+    </button>
+  </div>
+
+  {#if findOpen}
+    <div class="findbar" role="search">
+      <Icon name="search" size={14} />
+      <input
+        class="field find"
+        bind:this={findInput}
+        bind:value={query}
+        placeholder="Find in document"
+        aria-label="Find in document"
+        spellcheck="false"
+        oninput={() => find(false)}
+        onkeydown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            find(true, e.shiftKey);
+          }
+        }}
+      />
+      <button class="icon-btn" aria-label="Previous match" title="Previous (Shift+Enter)" disabled={!query} onclick={() => find(true, true)}><Icon name="chevron-up" /></button>
+      <button class="icon-btn" aria-label="Next match" title="Next (Enter)" disabled={!query} onclick={() => find(true)}><Icon name="chevron-down" /></button>
+      <button class="icon-btn" class:on={caseSensitive} aria-pressed={caseSensitive} aria-label="Match case" title="Match case" onclick={() => { caseSensitive = !caseSensitive; find(false); }}>
+        <Icon name="case" />
+      </button>
+      <button class="icon-btn" class:on={entireWord} aria-pressed={entireWord} aria-label="Whole words" title="Whole words" onclick={() => { entireWord = !entireWord; find(false); }}>
+        <Icon name="whole-word" />
+      </button>
+      <span class="find-status" role="status">
+        {#if query && matches.total}{matches.current} of {matches.total}{/if}
+        {#if findStatus}<span class="muted">{matches.total ? " · " : ""}{findStatus}</span>{/if}
+      </span>
+      <div class="spacer"></div>
+      <button class="icon-btn" aria-label="Close find" title="Close (Esc)" onclick={closeFind}><Icon name="x" size={14} /></button>
+    </div>
+  {/if}
+
+  <div class="body">
+    {#if sidebarOpen}
+      <aside class="sidebar">
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected={sidebarTab === "pages"} class:on={sidebarTab === "pages"} onclick={() => (sidebarTab = "pages")}>Pages</button>
+          <button role="tab" aria-selected={sidebarTab === "outline"} class:on={sidebarTab === "outline"} onclick={() => (sidebarTab = "outline")}>Outline</button>
+        </div>
+        <div class="side-scroll" role="tabpanel">
+          {#if sidebarTab === "pages" && doc}
+            <Thumbnails {doc} current={page} {rotation} onGo={goTo} />
+          {:else if sidebarTab === "outline"}
+            {#if outline.length}
+              <Outline items={outline} onGo={goToOutline} />
+            {:else}
+              <p class="muted empty">This document has no outline.</p>
+            {/if}
+          {/if}
+        </div>
+      </aside>
+    {/if}
+
+    <div class="stage">
+      <!-- PDF.js needs an absolutely positioned, scrolling container with the viewer inside. -->
+      <div class="container" bind:this={container} tabindex="-1" {onwheel}>
+        <div class="pdfViewer"></div>
+      </div>
+      {#if loading && !failed}
+        <div class="overlay muted" role="status">Opening {file.name}…</div>
+      {/if}
+      {#if failed}
+        <div class="overlay" role="alert"><Icon name="alert" /> {failed}</div>
+      {/if}
+      {#if passwordPrompt}
+        <form
+          class="password"
+          onsubmit={(e) => {
+            e.preventDefault();
+            passwordPrompt?.submit(password);
+          }}
+        >
+          <label for="pdf-password">{passwordPrompt.retry ? "That password is not right. Try again:" : "This PDF needs a password:"}</label>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input id="pdf-password" class="field" type="password" bind:value={password} autofocus />
+          <button class="btn primary" type="submit">Open</button>
+        </form>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .reader {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .toolbar,
+  .findbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-height: 38px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 6px;
+    margin-right: 2px;
+    border-right: 1px solid var(--line);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .page {
+    width: 48px;
+    height: 26px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .count {
+    padding: 0 4px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .zoom {
+    width: 112px;
+    height: 26px;
+    padding: 0 4px;
+  }
+
+  .menu-anchor {
+    position: relative;
+  }
+
+  .menu {
+    position: fixed;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+  }
+
+  .menu-title {
+    padding: 6px 8px 2px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    text-align: left;
+  }
+
+  .menu button:hover {
+    background: var(--hover);
+  }
+
+  .menu button.on {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .check {
+    display: inline-grid;
+    width: 14px;
+  }
+
+  .findbar {
+    gap: 6px;
+    background: var(--bg);
+  }
+
+  .find {
+    width: min(320px, 40vw);
+    height: 26px;
+  }
+
+  .find-status {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 200px;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tabs button {
+    flex: 1;
+    height: 28px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+  }
+
+  .tabs button.on {
+    border-bottom-color: var(--accent);
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .side-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+  }
+
+  .empty {
+    padding: 12px;
+  }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .container {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    outline: none;
+    background: var(--bg);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .password {
+    position: absolute;
+    top: 30%;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(320px, 90%);
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+  }
+
+  /* PDF.js's pages: a little room around them, and its page shadow in the theme's line color. */
+  .container :global(.pdfViewer .page) {
+    border: 0;
+    margin: 12px auto;
+    box-shadow: 0 0 0 1px var(--line), var(--shadow);
+  }
+
+  .container :global(.pdfViewer.scrollHorizontal .page),
+  .container :global(.pdfViewer.scrollWrapped .page) {
+    margin: 12px 6px;
+  }
+</style>

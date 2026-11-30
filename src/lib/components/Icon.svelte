@@ -37,6 +37,21 @@
     palette: "M8 14.5a6.5 6.5 0 1 1 6.5-6.5c0 1.6-1.3 2.5-2.6 2.5H10a1.2 1.2 0 0 0-.8 2 1.2 1.2 0 0 1-1.2 2zM5 7.2v.01M8 4.8v.01M11 7.2v.01",
     info: "M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 7.2V11M8 5v.01",
     "eye-off":"M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM2.5 2.5l11 11",
+    sidebar: "M2.5 3h11v10h-11zM6.5 3v10",
+    minus: "M3 8h10",
+    rotate: "M12.8 9.5A5 5 0 1 1 11.5 4.5M12.5 2v3h-3",
+    text: "M3.5 4V3h9v1M8 3v10M6 13h4",
+    highlighter: "M10 2.5l3.5 3.5-5.5 5.5H4.5V8zM2.5 13.5h7",
+    draw: "M2.5 11.5c1.5-3 2.7-6 4.3-6 1.8 0 .7 5.5 2.7 5.5 1.5 0 2.4-2.5 4-4",
+    image: "M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6v.01",
+    file: "M4 1.5h5l3 3v10H4zM9 1.5v3h3",
+    "scroll-vertical": "M4 1.5h8v5.5H4zM4 9h8v5.5H4z",
+    "scroll-wrapped": "M1.5 2.5h5.5v5H1.5zM9 2.5h5.5v5H9zM1.5 9.5h5.5v4H1.5z",
+    "scroll-horizontal": "M1.5 4h5.5v8H1.5zM9 4h5.5v8H9z",
+    "scroll-page": "M4 2h8v12H4zM6 5h4M6 7.5h4M6 10h2.5",
+    "case": "M2 12l2.5-7 2.5 7M2.8 10h3.4M9.5 8.5a2 2 0 1 1 0 3.5M13.5 8v4",
+    "whole-word": "M2 5v6h12V5M5 8.5h6",
+    pointer: "M4 2.5l8 5.5-3.5.8 2 3.7-1.6.8-2-3.7L4 12z",
   } as const;
 
   export type IconName = keyof typeof paths;

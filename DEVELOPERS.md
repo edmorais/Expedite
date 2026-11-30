@@ -6,6 +6,7 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 
 - **App shell:** Tauri 2, with a Rust backend in `src-tauri/` and a web UI shown in WebView2. No web server runs in release builds.
 - **UI:** Svelte 5 and TypeScript, built with Vite. SvelteKit 3 in single-page mode (static adapter). SvelteKit's options are passed to its Vite plugin in `vite.config.js`; there is no `svelte.config.js`.
+- **PDF:** [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) (Mozilla PDF.js): its `PDFViewer` component with Expedite's own toolbar (`src/lib/pdf/`). PDF.js loads on first use. Large files load by range: the UI asks the backend's `expedite` scheme (`src-tauri/src/files.rs`) for just the bytes PDF.js needs.
 - **Data:** SQLite through `rusqlite`, in `%APPDATA%\Expedite\expedite.db`. Migrations are in `src-tauri/src/db/migrations`.
 - **Themes:** the color and type themes come from [Billy](https://github.com/edmorais/Billy) (`src/lib/theme.svelte.ts`).
 
@@ -22,6 +23,8 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 npm install
 ```
 
+`npm run dev` and `npm run build` first copy PDF.js's data files (fonts, character maps, decoders, icons) into `static/pdfjs` with `scripts/copy-pdfjs.mjs`.
+
 ## Running
 
 Run the app in development mode. This starts a Vite dev server for hot reload:
@@ -32,11 +35,33 @@ npm run tauri dev
 
 To work on the UI in a normal browser, run `npm run dev` and open http://localhost:1420. Outside Tauri there is no backend, so settings are kept in the browser's localStorage instead (`src/lib/api.ts`).
 
+To open a document there, make test PDFs and pass one with `?open=`:
+
+```powershell
+node scripts/make-test-pdf.mjs test-files/sample.pdf 60
+```
+
+```powershell
+node scripts/make-test-pdf.mjs test-files/huge.pdf 400 500
+```
+
+Then open http://localhost:1420/?open=C:/path/to/Expedite/test-files/sample.pdf. The second file is 500 MB of unused padding around 400 pages, for checking that large files open as fast as small ones.
+
 To try a build without touching your own settings and history, set `EXPEDITE_DATA_DIR` to an empty folder before starting Expedite:
 
 ```powershell
 $env:EXPEDITE_DATA_DIR = "$env:TEMP\expedite-test"; npm run tauri dev
 ```
+
+## Measuring speed
+
+**Ctrl+Shift+D** shows how long each document took to show its first page. Expedite also writes these lines to standard error with `[timing]`, with the megabytes read from disk so far. To see them from a release build, start it from a terminal with a document:
+
+```powershell
+src-tauri\target\release\expedite.exe test-files\huge.pdf 2>&1 | Out-String -Stream
+```
+
+The targets are in [docs/PLAN.md](docs/PLAN.md), section 3.
 
 ## Testing
 

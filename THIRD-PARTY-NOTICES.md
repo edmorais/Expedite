@@ -6,6 +6,7 @@ Expedite is released under the [MIT License](LICENSE). It includes and builds on
 
 | Software | What Expedite uses it for | License |
 |---|---|---|
+| [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla | Reading and annotating PDFs | Apache License 2.0 (`licenses/pdfjs-LICENSE.txt`) |
 | [Inter](https://github.com/rsms/inter) | The Clean type theme | SIL Open Font License 1.1 (`licenses/fonts/inter-OFL.txt`) |
 | [Literata](https://github.com/googlefonts/literata) | The Bookish type theme | SIL Open Font License 1.1 (`licenses/fonts/literata-OFL.txt`) |
 | [Source Sans 3](https://github.com/adobe-fonts/source-sans) | The Bookish type theme | SIL Open Font License 1.1 (`licenses/fonts/source-sans-3-OFL.txt`) |
@@ -19,7 +20,7 @@ The fonts are packaged by [Fontsource](https://fontsource.org).
 
 These are compiled into Expedite. Each is under a permissive license (MIT, Apache 2.0, or both):
 
-- [Tauri](https://tauri.app) and its opener and window-state plugins
+- [Tauri](https://tauri.app) and its opener and window-state plugins, and [rfd](https://github.com/PolyMeilex/rfd) for the Open dialog
 - [Svelte](https://svelte.dev) and [SvelteKit](https://svelte.dev/docs/kit)
 - [rusqlite](https://github.com/rusqlite/rusqlite), [serde](https://serde.rs) and [thiserror](https://github.com/dtolnay/thiserror)
 

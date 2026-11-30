@@ -7,7 +7,7 @@
   import Icon from "./Icon.svelte";
   import Mark from "./Mark.svelte";
 
-  let { onSettings }: { onSettings: () => void } = $props();
+  let { title = "", onOpen, onSettings }: { title?: string; onOpen: () => void; onSettings: () => void } = $props();
 
   let maximized = $state(false);
   let focused = $state(true);
@@ -33,7 +33,12 @@
     <Mark size={18} />
     <span class="name display">Expedite</span>
   </div>
-  <div class="rest" data-tauri-drag-region></div>
+  <button class="icon-btn" aria-label="Open file" title="Open file (Ctrl+O)" onclick={onOpen}>
+    <Icon name="folder-open" size={15} />
+  </button>
+  <div class="rest" data-tauri-drag-region>
+    {#if title}<span class="doc-title" data-tauri-drag-region>{title}</span>{/if}
+  </div>
   <button class="icon-btn settings" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onSettings}>
     <Icon name="settings" size={15} />
   </button>
@@ -94,13 +99,28 @@
     font-weight: 600;
   }
 
+  .icon-btn {
+    align-self: center;
+  }
+
   .rest {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex: 1;
     min-width: 24px;
+    overflow: hidden;
+  }
+
+  .doc-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    pointer-events: none;
   }
 
   .settings {
-    align-self: center;
     margin-right: 6px;
   }
 

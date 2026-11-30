@@ -36,3 +36,9 @@ src-tauri/gen/schemas/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Test documents made by scripts/make-test-pdf.mjs
+test-files/
+
+# PDF.js data files, copied by scripts/copy-pdfjs.mjs
+static/pdfjs/

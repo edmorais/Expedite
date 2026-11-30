@@ -5,7 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-pdfjs.mjs",
     "dev": "vite dev",
+    "prebuild": "node scripts/copy-pdfjs.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
@@ -21,7 +23,8 @@
     "@fontsource-variable/literata": "^5.3.0",
     "@fontsource-variable/source-sans-3": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-opener": "^2.7.3"
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
