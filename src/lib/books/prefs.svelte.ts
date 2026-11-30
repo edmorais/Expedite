@@ -5,6 +5,7 @@
 
 import { api } from "#lib/api.ts";
 import { currentPalette, theme } from "#lib/theme.svelte.ts";
+import { SEPIA, pagePrefs } from "#lib/pages.svelte.ts";
 import literataNormal from "@fontsource-variable/literata/files/literata-latin-standard-normal.woff2?url";
 import literataItalic from "@fontsource-variable/literata/files/literata-latin-standard-italic.woff2?url";
 import sourceSansNormal from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url";
@@ -90,7 +91,9 @@ function fontFaces(): string {
 /** The style sheet for reflowable books: the theme's page colors and the reader's typography. */
 export function bookCSS(prefs: BookPrefs = bookPrefs): string {
   void theme.mode; // Recompute when the theme changes.
-  const p = currentPalette();
+  const palette = currentPalette();
+  const sepia = theme.mode === "light" && pagePrefs.sepia;
+  const p = sepia ? { ...palette, fg: SEPIA.text, bg: SEPIA.page, accent: SEPIA.link } : palette;
   const font =
     prefs.font === "book"
       ? ""

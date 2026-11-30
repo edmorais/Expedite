@@ -187,6 +187,7 @@ function removePane(paneId: string) {
   const i = layout.panes.findIndex((p) => p.id === paneId);
   if (i < 0 || layout.panes.length === 1) return;
   const [gone] = layout.panes.splice(i, 1);
+  stopSync();
   // Its neighbour takes its width.
   layout.panes[Math.max(0, i - 1)].size += gone.size;
   if (layout.focus === paneId) layout.focus = layout.panes[Math.max(0, i - 1)].id;
@@ -291,6 +292,7 @@ export function setPosition(tabId: string, position: Position) {
   if (!tab) return;
   tab.position = position;
   if (tab.docId !== null) savePosition(tab.docId, position);
+  follow(tab, position);
 }
 
 /** The tab, wherever it is. */
@@ -448,4 +450,78 @@ export async function settleAll(): Promise<boolean> {
     if (!(await settle(tab))) return false;
   }
   return true;
+}
+
+// Synced scrolling: while linked, moving in one pane moves the others. The pane the reader is
+// using leads; the shown tab of each other pane follows, by the same number of pages from where
+// each stood when they were linked ("page"), or to the same fraction through its document
+// ("position").
+
+export type SyncMode = "page" | "position";
+
+export const sync = $state({ on: false, mode: "page" as SyncMode });
+
+/** What a view offers, so others can move it. */
+export interface Driver {
+  goToPage(page: number): void;
+  goToFraction(fraction: number): void;
+}
+
+const drivers = new Map<string, Driver>();
+/** Where each tab stood when the panes were linked (or when it was first seen since). */
+const anchors = new Map<string, Position>();
+
+export function registerDriver(tabId: string, driver: Driver): () => void {
+  drivers.set(tabId, driver);
+  return () => {
+    if (drivers.get(tabId) === driver) drivers.delete(tabId);
+  };
+}
+
+function shownTabs(): Tab[] {
+  return layout.panes.map((p) => activeTab(p)).filter((t): t is Tab => !!t && t.kind !== "start");
+}
+
+/** Links or unlinks the panes. By page when all hold PDFs, else by position. */
+export function toggleSync() {
+  if (sync.on) return stopSync();
+  if (layout.panes.length < 2) return;
+  anchors.clear();
+  const tabs = shownTabs();
+  for (const t of tabs) if (t.position) anchors.set(t.id, { ...t.position });
+  sync.mode = tabs.every((t) => t.kind === "pdf") ? "page" : "position";
+  sync.on = true;
+}
+
+export function stopSync() {
+  sync.on = false;
+  anchors.clear();
+}
+
+/** Called when a tab's position changes; moves the other panes when it leads. */
+function follow(tab: Tab, position: Position) {
+  if (!sync.on) return;
+  const pane = layout.panes.find((p) => p.active === tab.id);
+  if (!pane || pane.id !== layout.focus) {
+    // A follower: the first place it is seen at is where it started.
+    if (!anchors.has(tab.id)) anchors.set(tab.id, { ...position });
+    return;
+  }
+  const start = anchors.get(tab.id);
+  if (!start) {
+    anchors.set(tab.id, { ...position });
+    return;
+  }
+  for (const other of layout.panes) {
+    if (other === pane) continue;
+    const t = activeTab(other);
+    const driver = t && drivers.get(t.id);
+    if (!t || !driver) continue;
+    if (sync.mode === "page" && position.page !== undefined && start.page !== undefined) {
+      const from = anchors.get(t.id)?.page ?? t.position?.page ?? 1;
+      driver.goToPage(from + (position.page - start.page));
+    } else if (position.fraction !== undefined) {
+      driver.goToFraction(position.fraction);
+    }
+  }
 }

@@ -20,6 +20,7 @@
     type ThemeSettings,
   } from "#lib/theme.svelte.ts";
   import { display, setTextSize, textSizes } from "#lib/display.svelte.ts";
+  import { pagePrefs, setPagePrefs, type DarkPdf } from "#lib/pages.svelte.ts";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import Mark from "./Mark.svelte";
@@ -39,6 +40,7 @@
 
   const pages: NavPage[] = [
     { id: "appearance", label: "Appearance", icon: "palette" },
+    { id: "reading", label: "Reading", icon: "book" },
     { id: "about", label: "About", icon: "info" },
   ];
   let page = $state(lastPage);
@@ -68,6 +70,12 @@
     clearTimeout(customTimer);
     customTimer = setTimeout(() => choose({ typeTheme: "custom", customFont: cleanFontName(value) }), 400);
   }
+
+  const darkPdfOptions: { id: DarkPdf; label: string; hint: string }[] = [
+    { id: "theme", label: "Theme colors", hint: "Text and background in the theme's colors. Images keep theirs." },
+    { id: "invert", label: "Invert", hint: "Light text on dark pages. Images invert too." },
+    { id: "original", label: "Original", hint: "Pages keep their own colors." },
+  ];
 
   const appearances: { id: Appearance; label: string }[] = [
     { id: "system", label: "Follow Windows" },
@@ -216,6 +224,26 @@
               </span>
             </div>
           </div>
+        </section>
+      {:else if page === "reading"}
+        <section>
+          <h3>PDF pages in dark mode</h3>
+          <div class="segmented" role="radiogroup" aria-label="PDF pages in dark mode">
+            {#each darkPdfOptions as o (o.id)}
+              <button role="radio" aria-checked={pagePrefs.darkPdf === o.id} class:on={pagePrefs.darkPdf === o.id} onclick={() => setPagePrefs({ darkPdf: o.id })}>
+                {o.label}
+              </button>
+            {/each}
+          </div>
+          <p class="hint">{darkPdfOptions.find((o) => o.id === pagePrefs.darkPdf)?.hint} In light mode, PDF pages always keep their own colors.</p>
+        </section>
+        <section>
+          <h3>Book pages in light mode</h3>
+          <div class="segmented" role="radiogroup" aria-label="Book pages in light mode">
+            <button role="radio" aria-checked={!pagePrefs.sepia} class:on={!pagePrefs.sepia} onclick={() => setPagePrefs({ sepia: false })}>Theme colors</button>
+            <button role="radio" aria-checked={pagePrefs.sepia} class:on={pagePrefs.sepia} onclick={() => setPagePrefs({ sepia: true })}>Sepia</button>
+          </div>
+          <p class="hint">In dark mode, books use the theme's dark colors. Fonts, spacing and columns are in each book's text menu.</p>
         </section>
       {:else}
         <section class="about">

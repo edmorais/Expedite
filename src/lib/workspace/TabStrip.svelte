@@ -2,7 +2,7 @@
   // A pane's tabs. Click to show a tab, middle-click or × to close it, drag to move it (within
   // the strip, to another pane, or to a pane's edge to split). Ctrl while dropping copies it.
   import Icon from "#lib/components/Icon.svelte";
-  import { MAX_PANES, activate, layout, newTab, requestCloseTab, split, type Pane } from "#lib/layout.svelte.ts";
+  import { MAX_PANES, activate, layout, newTab, requestCloseTab, split, sync, toggleSync, type Pane } from "#lib/layout.svelte.ts";
   import { drag, pressTab } from "./drag.svelte";
 
   let { pane, focused }: { pane: Pane; focused: boolean } = $props();
@@ -59,6 +59,25 @@
     {#if dropIndex === pane.tabs.length}<span class="drop-mark" aria-hidden="true"></span>{/if}
     <button class="icon-btn add" aria-label="New tab" title="New tab (Ctrl+T)" onclick={() => newTab(pane.id)}><Icon name="plus" size={14} /></button>
   </div>
+  {#if layout.panes.length > 1 && layout.panes[0].id === pane.id}
+    <div class="sync">
+      <button
+        class="icon-btn"
+        class:on={sync.on}
+        aria-pressed={sync.on}
+        aria-label="Scroll panes together"
+        title={sync.on ? "Panes scroll together. Click to stop." : "Scroll panes together"}
+        onclick={toggleSync}
+      >
+        <Icon name="link" size={14} />
+      </button>
+      {#if sync.on}
+        <button class="mode" title="Follow by page or by position in the document" onclick={() => (sync.mode = sync.mode === "page" ? "position" : "page")}>
+          {sync.mode === "page" ? "By page" : "By position"}
+        </button>
+      {/if}
+    </div>
+  {/if}
   {#if layout.panes.length < MAX_PANES}
     <button class="icon-btn" aria-label="Split right" title="Split right (Ctrl+\)" onclick={() => split(pane.id, 1)}><Icon name="columns" size={14} /></button>
   {/if}
@@ -191,6 +210,38 @@
     width: 26px;
     height: 26px;
     margin-left: 2px;
+  }
+
+  .sync {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: 2px;
+    margin-right: 2px;
+  }
+
+  .sync .icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .sync .icon-btn.on {
+    color: var(--accent);
+  }
+
+  .mode {
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--raised);
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .mode:hover {
+    color: var(--fg);
   }
 
   .strip > .icon-btn:last-child {

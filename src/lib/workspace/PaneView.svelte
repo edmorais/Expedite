@@ -4,7 +4,7 @@
   // hidden a long time. Tabs never shown yet load when first shown.
   import Icon from "#lib/components/Icon.svelte";
   import type { DocFile } from "#lib/documents.ts";
-  import { closeTab, findTab, layout, registerSaver, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { closeTab, findTab, layout, registerDriver, registerSaver, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
   import { notify } from "#lib/notices.svelte.ts";
   import { needsCover, saveCover, setDocumentInfo } from "#lib/history.svelte.ts";
   import type { LoadedInfo } from "./loaded.ts";
@@ -50,7 +50,7 @@
   let target = $derived(drag.target && drag.target.pane === pane.id && !("index" in drag.target) ? drag.target : null);
 </script>
 
-<section class="pane" aria-label="Pane" onpointerdowncapture={() => (layout.focus = pane.id)} onfocusincapture={() => (layout.focus = pane.id)}>
+<section class="pane" aria-label="Pane" onpointerdowncapture={() => (layout.focus = pane.id)} onwheelcapture={() => (layout.focus = pane.id)} onfocusincapture={() => (layout.focus = pane.id)}>
   <TabStrip {pane} {focused} />
   <div class="body" data-pane-body={pane.id}>
     {#each pane.tabs as tab (tab.id)}
@@ -77,6 +77,7 @@
                 onModified={(m) => setModified(tab.id, m)}
                 onLoaded={(info) => loaded(tab.id, info)}
                 onSaver={(saver) => registerSaver(tab.id, saver)}
+                onDriver={(driver) => registerDriver(tab.id, driver)}
                 onNotice={notify}
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
@@ -94,6 +95,7 @@
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
                 onFocus={() => (layout.focus = pane.id)}
                 docId={tab.docId}
+                onDriver={(driver) => registerDriver(tab.id, driver)}
                 onLoaded={(info) => loaded(tab.id, info)}
               />
             {/await}

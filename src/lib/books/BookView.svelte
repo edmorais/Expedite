@@ -37,7 +37,10 @@
     onFocus,
     onLoaded,
     docId = null,
+    onDriver,
   }: {
+    /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
+    onDriver?: (driver: { goToPage(page: number): void; goToFraction(fraction: number): void }) => () => void;
     file: DocFile;
     /** The book's entry in the history, which its highlights and notes belong to. */
     docId?: number | null;
@@ -173,6 +176,10 @@
       el.renderer.setStyles?.(bookCSS());
       await el.init({ lastLocation: initial?.cfi, showTextStart: !initial?.cfi });
       marks = el.getSectionFractions();
+      withdrawDriver = onDriver?.({
+        goToPage: () => {},
+        goToFraction: (f) => el.goToFraction(Math.min(1, Math.max(0, f))),
+      });
       loading = false;
       onFirstPage?.(performance.now() - started);
       onLoaded?.({
@@ -191,8 +198,11 @@
     }
   });
 
+  let withdrawDriver: (() => void) | undefined;
+
   onDestroy(() => {
     destroyed = true;
+    withdrawDriver?.();
     // foliate-js can throw while closing a book that is still loading; nothing is lost.
     try {
       view?.close();
@@ -204,6 +214,7 @@
   function onSectionLoad(doc: Document, index: number) {
     // Keys and clicks inside the book's iframe do not reach the window.
     doc.addEventListener("keydown", (e) => onkeydown(e, true));
+    doc.addEventListener("wheel", () => onFocus?.(), { passive: true });
     doc.addEventListener("pointerdown", () => {
       onFocus?.();
       menu = null;

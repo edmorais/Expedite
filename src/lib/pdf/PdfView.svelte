@@ -10,11 +10,14 @@
   import type { Position } from "#lib/layout.svelte.ts";
   import { COVER_WIDTH, canvasToJpeg } from "#lib/covers.ts";
   import type { LoadedInfo } from "#lib/workspace/loaded.ts";
-  import type { Saver } from "#lib/layout.svelte.ts";
+  import type { Driver, Saver } from "#lib/layout.svelte.ts";
   import { ask } from "#lib/dialogs.ts";
   import { inTauri } from "#lib/api.ts";
   import { invoke } from "@tauri-apps/api/core";
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
+  import { pdfPageColors, pdfPageMode } from "#lib/pages.svelte.ts";
+  import { theme } from "#lib/theme.svelte.ts";
+  import { notify } from "#lib/notices.svelte.ts";
 
   let {
     file,
@@ -28,7 +31,10 @@
     onLoaded,
     onSaver,
     onNotice,
+    onDriver,
   }: {
+    /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
+    onDriver?: (driver: Driver) => () => void;
     file: DocFile;
     /** Offers this view's Save, so closing the tab can save first. Returns the withdrawal. */
     onSaver?: (saver: Saver) => () => void;
@@ -128,6 +134,8 @@
         annotationEditorHighlightColors: "yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F",
         imageResourcesPath: "/pdfjs/images/",
         removePageBorders: false,
+        // In dark mode, pages may be drawn in the theme's colors (see pages.svelte.ts).
+        pageColors: pdfPageColors() ?? undefined,
       });
       links.setViewer(viewer);
       listen(started);
@@ -135,6 +143,10 @@
       const opened = await openDocument();
       if (!opened) return;
       withdrawSaver = onSaver?.({ save: () => save() });
+      withdrawDriver = onDriver?.({
+        goToPage: (n) => goTo(n),
+        goToFraction: (f) => goTo(Math.round(f * Math.max(0, pageCount - 1)) + 1),
+      });
       opened.getMetadata().then(({ info }) => {
         const meta = info as { Title?: string; Author?: string };
         onLoaded?.({ title: meta.Title, author: meta.Author, cover: () => drawCover(opened) });
@@ -148,6 +160,7 @@
   });
 
   let withdrawSaver: (() => void) | undefined;
+  let withdrawDriver: (() => void) | undefined;
 
   /** Opens (or reopens) the file in the viewer. */
   async function openDocument(): Promise<PDFDocumentProxy | null> {
@@ -377,6 +390,27 @@
     );
   }
 
+  // Page colors follow the theme and the setting. PDF.js reads them when a document is set, so
+  // the document is set again (at the same place). With unsaved annotations that would lose
+  // them, so the change then waits until the next save.
+  let pageMode = $derived(pdfPageMode());
+  $effect(() => {
+    void theme.mode;
+    void theme.colorTheme;
+    void pageMode;
+    const colors = pdfPageColors();
+    if (!viewer || JSON.stringify(colors) === JSON.stringify(viewer.pageColors ?? null)) return;
+    viewer.pageColors = colors as object;
+    if (!doc) return;
+    if (modified) {
+      notify("Page colors change after you save your annotations.");
+      return;
+    }
+    const current = doc;
+    viewer.setDocument(null as unknown as PDFDocumentProxy);
+    viewer.setDocument(current);
+  });
+
   // When the view changes size (the sidebar opens, the window resizes), fitted zooms fit again.
   $effect(() => {
     if (!container) return;
@@ -423,6 +457,7 @@
   onDestroy(() => {
     destroyed = true;
     withdrawSaver?.();
+    withdrawDriver?.();
     if (viewer) viewer.setDocument(null as unknown as PDFDocumentProxy);
     task?.destroy();
   });
@@ -602,7 +637,7 @@
 
 <svelte:window {onkeydown} onclick={() => (menu = null)} />
 
-<div class="reader">
+<div class="reader" class:invert={pageMode === "invert"}>
   <div class="toolbar" role="toolbar" aria-label="Reader">
     <div class="group">
       <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Pages and outline" onclick={() => (sidebarOpen = !sidebarOpen)}>
@@ -1027,6 +1062,11 @@
     border-radius: 10px;
     background: var(--raised);
     box-shadow: var(--shadow);
+  }
+
+  /* Invert: pages turn light-on-dark, with hues kept (images invert too). */
+  .invert .container :global(.pdfViewer .canvasWrapper) {
+    filter: invert(0.9) hue-rotate(180deg);
   }
 
   /* PDF.js's pages: a little room around them, and its page shadow in the theme's line color. */

@@ -2,7 +2,7 @@
 
 Expedite is a fast PDF and EPUB reader for Windows. It opens documents in tabs, shows two or three documents side by side, and remembers where you stopped. It shares its stack and its look with [Billy](https://github.com/edmorais/Billy).
 
-Status: agreed. M0 to M5 (skeleton, PDF reading, tabs and panes, books, history, annotations) are built.
+Status: agreed. M0 to M6 (skeleton, PDF reading, tabs and panes, books, history, annotations, dark pages and synced scrolling) are built.
 
 ## 1. Goals
 
@@ -166,7 +166,7 @@ Books:
 
 ### 6.6 Synced scrolling
 
-- A lock button on the toolbar links all panes. While linked, scrolling or turning a page in one pane moves the others.
+- A link button on the first pane's tab strip links all panes; the pane in use leads. While linked, scrolling or turning a page in one pane moves the others.
 - Two modes: **by page** (each pane moves by the same number of pages, from where it stood when you linked them), the default when all panes hold PDFs; and **by position** (each pane moves to the same fraction through its document), the default when a book is involved.
 - Linking stops when you close a pane or unlock it.
 
@@ -175,7 +175,7 @@ Books:
 - Mode: light, dark or follow Windows.
 - Color themes from Billy: Oak, Slate, Sage, Ink, Plum, Harbour, Dusk, Ember, Saffron, Olive, Indigo and Midnight. Each has a light and a dark palette. Expedite reuses Billy's `theme.svelte.ts` almost unchanged.
 - Font themes from Billy (bundled Inter, IBM Plex Sans, Source Sans 3, Literata, Fraunces), plus any installed font for the interface and for books.
-- Pages in dark mode (PDF): **Original**, **Invert** (a CSS filter on the page canvas that inverts lightness and keeps hue, with images re-inverted where PDF.js marks them), or **Theme tint** (page background and text mapped to the theme's colors). Books always use the theme's page colors, with an optional sepia page in light mode.
+- Pages in dark mode (PDF), in **Settings → Reading**: **Theme colors** (the default: PDF.js draws text and background in the theme's colors with its `pageColors` option, and images keep theirs), **Invert** (a CSS filter on the page canvas that inverts lightness and keeps hue; images invert too, since PDF.js does not mark them on the canvas), or **Original**. Books always use the theme's page colors, with an optional sepia page in light mode.
 
 ### 6.8 Opening files from Windows
 

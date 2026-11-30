@@ -6,6 +6,7 @@
   import { applyTheme, readThemeSettings } from "#lib/theme.svelte.ts";
   import { initDisplay } from "#lib/display.svelte.ts";
   import { initBookPrefs } from "#lib/books/prefs.svelte.ts";
+  import { initPagePrefs } from "#lib/pages.svelte.ts";
   import { modal } from "#lib/modal.svelte.ts";
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
   import {
@@ -107,6 +108,7 @@
       applyTheme(readThemeSettings(settings.theme as Record<string, unknown> | undefined));
       initDisplay(settings.display);
       initBookPrefs(settings.books);
+      initPagePrefs(settings.pages);
     } catch (err) {
       showError(String(err));
     }
