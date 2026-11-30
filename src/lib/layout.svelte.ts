@@ -407,10 +407,25 @@ export async function loadSession(): Promise<unknown> {
 
 // Unsaved changes
 
-/** What a view with unsaved changes offers, so closing can save them first. */
+/** What a view offers to save: its changes (so closing can save them first), a copy, or its
+ *  notes. The app menu uses these for the shown tab. */
 export interface Saver {
   /** Saves; false when it did not (cancelled or failed). */
   save(): Promise<boolean>;
+  saveCopy?(): Promise<void>;
+  exportNotes?(): Promise<void>;
+}
+
+/** What the focused pane's shown tab can do now, for the app menu. */
+export function activeActions() {
+  const tab = activeTab();
+  const saver = tab ? savers.get(tab.id) : undefined;
+  return {
+    tab,
+    save: tab?.modified && saver ? () => saver.save() : null,
+    saveCopy: saver?.saveCopy ? () => saver.saveCopy!() : null,
+    exportNotes: saver?.exportNotes ? () => saver.exportNotes!() : null,
+  };
 }
 
 const savers = new Map<string, Saver>();

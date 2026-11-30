@@ -1,6 +1,6 @@
 <script lang="ts">
   // The main window: the title bar and the panes of tabs.
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { api, inTauri } from "#lib/api.ts";
   import { applyTheme, readThemeSettings } from "#lib/theme.svelte.ts";
@@ -10,6 +10,7 @@
   import { modal } from "#lib/modal.svelte.ts";
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
   import {
+    activeActions,
     activeTab,
     requestCloseTab,
     settleAll,
@@ -28,6 +29,8 @@
     unloadIdle,
   } from "#lib/layout.svelte.ts";
   import TitleBar from "#lib/components/TitleBar.svelte";
+  import type { MenuItem } from "#lib/components/AppMenu.svelte";
+  import { history, refreshHistory } from "#lib/history.svelte.ts";
   import AppSettings from "#lib/components/AppSettings.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import Workspace from "#lib/workspace/Workspace.svelte";
@@ -35,6 +38,77 @@
 
   let version = $state("");
   let showSettings = $state(false);
+  let settingsPage: string | undefined = $state();
+  let menuOpen = $state(false);
+  // Views offer Save and the rest when they load, which the layout does not track; reading the
+  // menu again each time it opens keeps it current.
+  let menuTick = $state(0);
+
+  async function openSettings(page?: string) {
+    // Already open on another page: open it again on the one asked for.
+    if (showSettings && page) {
+      showSettings = false;
+      await tick();
+    }
+    settingsPage = page;
+    showSettings = true;
+  }
+
+  async function quit() {
+    if (!inTauri) return;
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    getCurrentWindow().close();
+  }
+
+  // The app's menu, under Expedite's name in the title bar.
+  let menu = $derived.by((): MenuItem[] => {
+    void menuTick;
+    const a = activeActions();
+    const recent = history.items.filter((r) => r.exists).slice(0, 10);
+    const items: MenuItem[] = [
+      { label: "New tab", shortcut: "Ctrl+T", onSelect: () => newTab() },
+      { label: "Open file…", shortcut: "Ctrl+O", onSelect: () => open() },
+      {
+        label: "Open recent",
+        empty: "No recent files",
+        submenu: recent.map((r) => ({
+          label: r.title?.trim() || r.name,
+          shortcut: r.path,
+          onSelect: async () => take(await openPaths([r.path])),
+        })),
+      },
+      "separator",
+      { label: "Save", shortcut: "Ctrl+S", disabled: !a.save, onSelect: () => a.save?.() },
+      { label: "Save a copy…", shortcut: "Ctrl+Shift+S", disabled: !a.saveCopy, onSelect: () => a.saveCopy?.() },
+    ];
+    if (a.exportNotes) items.push({ label: "Export notes…", onSelect: () => a.exportNotes?.() });
+    items.push(
+      "separator",
+      { label: "Close tab", shortcut: "Ctrl+W", disabled: !a.tab, onSelect: () => a.tab && requestCloseTab(a.tab.id) },
+      "separator",
+      { label: "Settings…", shortcut: "Ctrl+,", onSelect: () => openSettings() },
+      { label: "About Expedite", onSelect: () => openSettings("about") },
+      "separator",
+      { label: "Exit", shortcut: "Alt+F4", disabled: !inTauri, onSelect: quit },
+    );
+    return items;
+  });
+
+  function menuOpening() {
+    menuTick++;
+    refreshHistory().catch(() => {});
+  }
+
+  // Alt on its own, or F10, opens the menu, as in other Windows apps.
+  let altAlone = false;
+  function onkeyup(event: KeyboardEvent) {
+    if (event.key === "Alt" && altAlone && modal.open === 0) {
+      event.preventDefault();
+      if (!menuOpen) menuOpening();
+      menuOpen = !menuOpen;
+    }
+    altAlone = false;
+  }
   let error = $state("");
   let dragging = $state(false);
   let ready = $state(false);
@@ -176,6 +250,13 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
+    altAlone = event.key === "Alt" && !event.repeat;
+    if (event.key === "F10" && !event.shiftKey && modal.open === 0) {
+      event.preventDefault();
+      if (!menuOpen) menuOpening();
+      menuOpen = !menuOpen;
+      return;
+    }
     const ctrl = event.ctrlKey || event.metaKey;
     if (!ctrl || modal.open > 0) return;
     const key = event.key.toLowerCase();
@@ -188,7 +269,7 @@
       return;
     } else if (key === ",") {
       handled();
-      showSettings = true;
+      openSettings();
     } else if (key === "o") {
       handled();
       open();
@@ -235,10 +316,10 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onkeyup} />
 
 <div class="app">
-  <TitleBar {title} onOpen={() => open()} onSettings={() => (showSettings = true)} />
+  <TitleBar {title} {menu} bind:menuOpen onMenuOpening={menuOpening} />
 
   <main inert={modal.open > 0} {ondragover} ondragleave={() => (dragging = false)} {ondrop}>
     <Workspace
@@ -273,7 +354,7 @@
 
   {#if modal.open > 0}<div class="modal-backdrop"></div>{/if}
   {#if showSettings}
-    <AppSettings {version} onClose={() => (showSettings = false)} onError={showError} />
+    <AppSettings {version} initialPage={settingsPage} onClose={() => (showSettings = false)} onError={showError} />
   {/if}
 </div>
 

@@ -143,7 +143,7 @@
 
       const opened = await openDocument();
       if (!opened) return;
-      withdrawSaver = onSaver?.({ save: () => save() });
+      withdrawSaver = onSaver?.({ save: () => save(), saveCopy: () => saveCopy() });
       withdrawDriver = onDriver?.({
         goToPage: (n) => goTo(n),
         goToFraction: (f) => goTo(Math.round(f * Math.max(0, pageCount - 1)) + 1),
@@ -730,15 +730,6 @@
       {/each}
     </div>
 
-    <div class="group save-group">
-      <button class="icon-btn" aria-label="Save" title={modified ? "Save annotations into the file (Ctrl+S)" : "No unsaved changes"} disabled={!modified || saving} onclick={() => save()}>
-        <Icon name="save" />
-      </button>
-      <button class="icon-btn" aria-label="Save a copy" title="Save a copy… (Ctrl+Shift+S)" disabled={saving || !doc} onclick={saveCopy}>
-        <Icon name="copy" />
-      </button>
-    </div>
-
     <div class="spacer"></div>
 
     <button class="icon-btn" class:on={notesOpen} aria-pressed={notesOpen} aria-label="Notes" title="Annotations in this PDF" onclick={() => (notesOpen = !notesOpen)}>
@@ -865,7 +856,6 @@
 
   @container (max-width: 420px) {
     .count,
-    .save-group,
     .layout-group {
       display: none !important;
     }

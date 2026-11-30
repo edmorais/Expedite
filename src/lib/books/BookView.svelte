@@ -38,7 +38,10 @@
     onLoaded,
     docId = null,
     onDriver,
+    onSaver,
   }: {
+    /** Offers this view's Export notes to the app menu. Returns the withdrawal. */
+    onSaver?: (saver: { save(): Promise<boolean>; exportNotes(): Promise<void> }) => () => void;
     /** Offers a way for other panes to move this view (synced scrolling). Returns the withdrawal. */
     onDriver?: (driver: { goToPage(page: number): void; goToFraction(fraction: number): void }) => () => void;
     file: DocFile;
@@ -177,6 +180,7 @@
       el.renderer.setStyles?.(bookCSS());
       await el.init({ lastLocation: initial?.cfi, showTextStart: !initial?.cfi });
       marks = el.getSectionFractions();
+      withdrawSaver = onSaver?.({ save: async () => true, exportNotes: () => exportAll() });
       withdrawDriver = onDriver?.({
         goToPage: () => {},
         goToFraction: (f) => el.goToFraction(Math.min(1, Math.max(0, f))),
@@ -200,10 +204,12 @@
   });
 
   let withdrawDriver: (() => void) | undefined;
+  let withdrawSaver: (() => void) | undefined;
 
   onDestroy(() => {
     destroyed = true;
     withdrawDriver?.();
+    withdrawSaver?.();
     // foliate-js can throw while closing a book that is still loading; nothing is lost.
     try {
       view?.close();
@@ -315,7 +321,10 @@
   }
 
   async function exportAll() {
-    if (!notes.length) return;
+    if (!notes.length) {
+      notify("This book has no highlights or notes to export yet.");
+      return;
+    }
     try {
       const path = await exportNotes(title || file.name, notesMarkdown(title || file.name, author, notes));
       if (path) notify(`Exported notes: ${path.split(/[\\/]/).pop()}`);

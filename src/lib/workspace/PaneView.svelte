@@ -96,6 +96,7 @@
                 onFocus={() => (layout.focus = pane.id)}
                 docId={tab.docId}
                 onDriver={(driver) => registerDriver(tab.id, driver)}
+                onSaver={(saver) => registerSaver(tab.id, saver)}
                 onLoaded={(info) => loaded(tab.id, info)}
               />
             {/await}

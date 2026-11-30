@@ -5,6 +5,7 @@
 
 <script lang="ts">
   // App-wide settings. Changes apply at once.
+  import { untrack } from "svelte";
   import { openDialog } from "#lib/modal.svelte.ts";
   import { api, inTauri } from "#lib/api.ts";
   import {
@@ -28,9 +29,10 @@
 
   let {
     version,
+    initialPage,
     onClose,
     onError,
-  }: { version: string; onClose: () => void; onError: (message: string) => void } = $props();
+  }: { version: string; initialPage?: string; onClose: () => void; onError: (message: string) => void } = $props();
 
   const REPO = "https://github.com/edmorais/Expedite";
   const open = (url: string) =>
@@ -43,7 +45,7 @@
     { id: "reading", label: "Reading", icon: "book" },
     { id: "about", label: "About", icon: "info" },
   ];
-  let page = $state(lastPage);
+  let page = $state(untrack(() => initialPage) ?? lastPage);
   $effect(() => {
     lastPage = page;
   });

@@ -100,7 +100,6 @@ try {
   results.push(`text span found: ${!!line}`);
   await drag(line.x + 2, line.y + line.h / 2, line.x + Math.min(line.w, 300), line.y + line.h / 2);
   await sleep(800);
-  results.push(`Save enabled after highlighting: ${await evaluate(`![...document.querySelectorAll('button[aria-label="Save"]')].find(b => b.offsetParent)?.disabled`)}`);
   results.push(`tab shows unsaved dot: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
   // Ctrl+S, with the focus in the page.
   await click(tool.x - 200, tool.y + 300);
@@ -110,7 +109,25 @@ try {
   results.push(`unsaved dot after saving: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
   const saved = readFileSync(pdf);
   results.push(`PDF on disk: ${before} -> ${saved.length} bytes; has a Highlight annotation: ${saved.includes("/Highlight")}`);
-  // The Notes panel lists it, read back from the saved file.
+  // A second highlight, saved from the app menu this time.
+  const tool2 = await rectOf(`button[aria-label="Highlight"]`);
+  await click(tool2.x + tool2.w / 2, tool2.y + tool2.h / 2);
+  await sleep(300);
+  const lines = await evaluate(`[...document.querySelectorAll('.textLayer span')].filter(e => e.offsetParent).slice(2, 3).map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`);
+  const line2 = lines[0];
+  await drag(line2.x + 2, line2.y + line2.h / 2, line2.x + Math.min(line2.w, 300), line2.y + line2.h / 2);
+  await sleep(800);
+  const brand = await rectOf(`.app-menu .brand`);
+  await click(brand.x + 20, brand.y + 10);
+  await sleep(400);
+  const saveItem = await evaluate(`(() => { const b = [...document.querySelectorAll('.app-menu [role=menuitem]')].find(b => b.textContent.trim().startsWith('Save') && !b.textContent.includes('copy')); const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, disabled: b.getAttribute('aria-disabled') === 'true' }; })()`);
+  results.push(`menu Save enabled after a second highlight: ${!saveItem.disabled}`);
+  await click(saveItem.x + 20, saveItem.y + saveItem.h / 2);
+  await sleep(2500);
+  const savedTwice = readFileSync(pdf).toString("latin1");
+  results.push(`after saving from the menu: ${(savedTwice.match(/\/Subtype\s*\/Highlight/g) ?? []).length} highlights in the file`);
+
+  // The Notes panel lists them, read back from the saved file.
   const notesBtn = await rectOf(`button[aria-label="Notes"]`);
   await click(notesBtn.x + 10, notesBtn.y + 10);
   await sleep(1500);

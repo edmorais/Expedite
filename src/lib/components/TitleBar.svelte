@@ -1,13 +1,18 @@
 <script lang="ts">
-  // Expedite's own title bar, in place of the Windows one. Drag it to move the window;
-  // double-click it to maximize.
+  // Expedite's own title bar, in place of the Windows one: the app's menu (under its name), the
+  // document's name, and the window's buttons. Drag it to move the window; double-click it to
+  // maximize.
   import { onDestroy, onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { inTauri } from "#lib/api.ts";
-  import Icon from "./Icon.svelte";
-  import Mark from "./Mark.svelte";
+  import AppMenu, { type MenuItem } from "./AppMenu.svelte";
 
-  let { title = "", onOpen, onSettings }: { title?: string; onOpen: () => void; onSettings: () => void } = $props();
+  let {
+    title = "",
+    menu,
+    menuOpen = $bindable(false),
+    onMenuOpening,
+  }: { title?: string; menu: MenuItem[]; menuOpen?: boolean; onMenuOpening?: () => void } = $props();
 
   let maximized = $state(false);
   let focused = $state(true);
@@ -29,19 +34,10 @@
 </script>
 
 <header class="titlebar" class:blurred={!focused} data-tauri-drag-region>
-  <div class="brand" data-tauri-drag-region>
-    <Mark size={18} />
-    <span class="name display">Expedite</span>
-  </div>
-  <button class="icon-btn" aria-label="Open file" title="Open file (Ctrl+O)" onclick={onOpen}>
-    <Icon name="folder-open" size={15} />
-  </button>
+  <AppMenu items={menu} bind:open={menuOpen} onOpening={onMenuOpening} />
   <div class="rest" data-tauri-drag-region>
     {#if title}<span class="doc-title" data-tauri-drag-region>{title}</span>{/if}
   </div>
-  <button class="icon-btn settings" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onSettings}>
-    <Icon name="settings" size={15} />
-  </button>
   <div class="controls">
     <button class="control" aria-label="Minimize" title="Minimize" onclick={() => win?.minimize()}>
       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" /></svg>
@@ -82,27 +78,6 @@
     user-select: none;
   }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-  }
-
-  /* Clicks fall through to the drag region underneath. */
-  .brand > :global(*) {
-    pointer-events: none;
-  }
-
-  .name {
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .icon-btn {
-    align-self: center;
-  }
-
   .rest {
     display: flex;
     align-items: center;
@@ -120,11 +95,7 @@
     pointer-events: none;
   }
 
-  .settings {
-    margin-right: 6px;
-  }
-
-  .blurred .name,
+  .blurred :global(.app-menu .name),
   .blurred .control {
     opacity: 0.55;
   }
