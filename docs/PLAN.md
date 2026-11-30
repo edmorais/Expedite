@@ -2,7 +2,7 @@
 
 Expedite is a fast PDF and EPUB reader for Windows. It opens documents in tabs, shows two or three documents side by side, and remembers where you stopped. It shares its stack and its look with [Billy](https://github.com/edmorais/Billy).
 
-Status: agreed. M0 to M3 (skeleton, PDF reading, tabs and panes, books) are built.
+Status: agreed. M0 to M4 (skeleton, PDF reading, tabs and panes, books, history) are built.
 
 ## 1. Goals
 

@@ -1,5 +1,6 @@
 //! Expedite's SQLite database: opening, configuration and schema migrations.
 
+pub mod documents;
 pub mod session;
 pub mod settings;
 

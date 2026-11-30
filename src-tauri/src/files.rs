@@ -112,6 +112,34 @@ fn dunce_simplify(path: PathBuf) -> PathBuf {
     path
 }
 
+/// Bytes read from each end of a file for its fingerprint.
+const PRINT_SPAN: u64 = 64 * 1024;
+
+/// A file's fingerprint: a hash of its first and last 64 KB and its size. It is quick to make
+/// for any size of file, and lets Expedite recognize a file that was renamed or moved.
+pub fn fingerprint(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    hasher.update(&size.to_le_bytes());
+    let mut buf = vec![0u8; PRINT_SPAN.min(size) as usize];
+    file.read_exact(&mut buf)?;
+    hasher.update(&buf);
+    if size > PRINT_SPAN {
+        let start = size.saturating_sub(PRINT_SPAN).max(PRINT_SPAN);
+        let mut tail = vec![0u8; (size - start) as usize];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut tail)?;
+        hasher.update(&tail);
+    }
+    Ok(format!("{:032x}", hasher.digest128()))
+}
+
+/// Whether `name` is a cover file name Expedite makes: a fingerprint and ".jpg".
+pub fn is_cover_name(name: &str) -> bool {
+    name.strip_suffix(".jpg").is_some_and(|stem| stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// A byte range to send, both ends included.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ByteRange {
@@ -147,8 +175,9 @@ pub fn parse_range(header: Option<&str>, size: u64) -> std::result::Result<Optio
     Ok(Some(range))
 }
 
-/// Answers one request to the `expedite` scheme.
-pub fn serve(registry: &Registry, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+/// Answers one request to the `expedite` scheme: `/<id>` for an open document's bytes, or
+/// `/cover/<fingerprint>.jpg` for a cover from `covers`.
+pub fn serve(registry: &Registry, covers: &Path, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let origin = request.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or("*").to_string();
     let base = || {
         Response::builder()
@@ -164,6 +193,21 @@ pub fn serve(registry: &Registry, request: &Request<Vec<u8>>) -> Response<Vec<u8
 
     if request.method() == "OPTIONS" {
         return base().status(StatusCode::NO_CONTENT).body(Vec::new()).unwrap();
+    }
+
+    if let Some(name) = request.uri().path().strip_prefix("/cover/") {
+        if !is_cover_name(name) {
+            return fail(StatusCode::NOT_FOUND, "No such cover");
+        }
+        return match std::fs::read(covers.join(name)) {
+            Ok(bytes) => base()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "image/jpeg")
+                .header(header::CACHE_CONTROL, "max-age=31536000, immutable")
+                .body(bytes)
+                .unwrap(),
+            Err(_) => fail(StatusCode::NOT_FOUND, "No such cover"),
+        };
     }
 
     let id = request.uri().path().trim_start_matches('/').split('/').next().and_then(|s| s.parse::<u64>().ok());

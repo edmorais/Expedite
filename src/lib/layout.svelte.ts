@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./api";
 import { openPaths, type DocFile, type Kind } from "./documents";
+import { recordOpened, savePosition } from "./history.svelte";
 
 export const MAX_PANES = 3;
 
@@ -31,6 +32,8 @@ export interface Tab {
   name: string;
   position?: Position;
   // The rest is not saved.
+  /** The document's entry in the history, once known. */
+  docId: number | null;
   file: DocFile | null;
   /** The file could not be found when the tab was restored. */
   missing: boolean;
@@ -54,11 +57,11 @@ let counter = 0;
 const newId = (prefix: string) => `${prefix}${++counter}`;
 
 function startTab(): Tab {
-  return { id: newId("t"), kind: "start", path: "", name: "New tab", file: null, missing: false, modified: false, loaded: true, hiddenAt: 0 };
+  return { id: newId("t"), kind: "start", path: "", name: "New tab", docId: null, file: null, missing: false, modified: false, loaded: true, hiddenAt: 0 };
 }
 
-function fileTab(file: DocFile, position?: Position): Tab {
-  return { id: newId("t"), kind: file.kind, path: file.path, name: file.name, position, file, missing: false, modified: false, loaded: false, hiddenAt: 0 };
+function fileTab(file: DocFile, position?: Position, docId: number | null = null): Tab {
+  return { id: newId("t"), kind: file.kind, path: file.path, name: file.name, position, docId, file, missing: false, modified: false, loaded: false, hiddenAt: 0 };
 }
 
 function newPane(tabs: Tab[] = [startTab()], size = 1): Pane {
@@ -95,12 +98,18 @@ export function activate(paneId: string, tabId: string) {
   layout.focus = paneId;
 }
 
-/** Opens files as tabs in a pane (the focused one by default), showing the last. */
-export function openFiles(files: DocFile[], paneId = layout.focus) {
+/** Opens files as tabs in a pane (the focused one by default), showing the last. Each opens
+ *  where it was left last time, and goes to the top of the history. */
+export async function openFiles(files: DocFile[], paneId = layout.focus) {
+  const records = await recordOpened(
+    files.map((f) => f.path).filter(Boolean),
+    true,
+  ).catch(() => new Map());
   const pane = layout.panes.find((p) => p.id === paneId) ?? focusedPane();
   let last: Tab | undefined;
   for (const file of files) {
-    const tab = fileTab(file);
+    const record = records.get(file.path.toLowerCase());
+    const tab = fileTab(file, record?.position ?? undefined, record?.id ?? null);
     const current = activeTab(pane);
     // A new tab's start page gives way to the file opened from it.
     if (current?.kind === "start") pane.tabs[pane.tabs.indexOf(current)] = tab;
@@ -279,7 +288,14 @@ function detach(pane: Pane, tab: Tab) {
 
 export function setPosition(tabId: string, position: Position) {
   const tab = paneOf(tabId)?.tabs.find((t) => t.id === tabId);
-  if (tab) tab.position = position;
+  if (!tab) return;
+  tab.position = position;
+  if (tab.docId !== null) savePosition(tab.docId, position);
+}
+
+/** The tab, wherever it is. */
+export function findTab(tabId: string): Tab | undefined {
+  return paneOf(tabId)?.tabs.find((t) => t.id === tabId);
 }
 
 export function setModified(tabId: string, modified: boolean) {
@@ -341,13 +357,23 @@ export async function restore(saved: unknown): Promise<void> {
       if (t.kind === "start") return startTab();
       const file = byPath.get(t.path.toLowerCase()) ?? null;
       if (file) return fileTab(file, t.position);
-      return { id: newId("t"), kind: t.kind, path: t.path, name: t.name, position: t.position, file: null, missing: true, modified: false, loaded: false, hiddenAt: 0 };
+      return { id: newId("t"), kind: t.kind, path: t.path, name: t.name, position: t.position, docId: null, file: null, missing: true, modified: false, loaded: false, hiddenAt: 0 };
     });
     if (!tabs.length) tabs.push(startTab());
     const pane = newPane(tabs, p.size);
     pane.active = tabs[Math.min(p.active, tabs.length - 1)].id;
     return pane;
   });
+  // Their entries in the history, without moving them up it; and, for a tab saved without a
+  // position, the one the history has.
+  const records = await recordOpened(opened.files.map((f) => f.path), false).catch(() => new Map());
+  for (const tab of panes.flatMap((p) => p.tabs)) {
+    const record = tab.path ? records.get(tab.path.toLowerCase()) : undefined;
+    if (!record) continue;
+    tab.docId = record.id;
+    tab.position ??= record.position ?? undefined;
+  }
+
   const total = panes.reduce((n, p) => n + p.size, 0) || 1;
   for (const p of panes) p.size = p.size / total;
   layout.panes = panes;

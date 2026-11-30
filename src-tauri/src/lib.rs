@@ -45,7 +45,7 @@ pub fn run() {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
                 let state = app.state::<AppState>();
-                responder.respond(files::serve(&state.files, &request));
+                responder.respond(files::serve(&state.files, &state.covers_dir(), &request));
             });
         })
         .setup(|app| {
@@ -77,6 +77,17 @@ pub fn run() {
             commands::take_waiting_files,
             commands::load_session,
             commands::save_session,
+            commands::documents_opened,
+            commands::save_position,
+            commands::set_document_info,
+            commands::needs_cover,
+            commands::save_cover,
+            commands::recent_documents,
+            commands::set_pinned,
+            commands::forget_document,
+            commands::clear_history,
+            commands::locate_document,
+            commands::ask,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Expedite");

@@ -55,7 +55,7 @@
 
   function take(opened: Opened, paneId?: string) {
     if (opened.errors.length) showError(opened.errors.join("\n"));
-    if (opened.files.length) openFiles(opened.files, paneId);
+    if (opened.files.length) openFiles(opened.files, paneId).catch((err) => showError(String(err)));
   }
 
   async function open(paneId?: string) {
@@ -227,7 +227,12 @@
   <TitleBar {title} onOpen={() => open()} onSettings={() => (showSettings = true)} />
 
   <main inert={modal.open > 0} {ondragover} ondragleave={() => (dragging = false)} {ondrop}>
-    <Workspace onOpen={(paneId) => open(paneId)} onError={showError} onFirstPage={firstPage} />
+    <Workspace
+      onOpen={(paneId) => open(paneId)}
+      onOpenPath={async (path, paneId) => take(await openPaths([path]), paneId)}
+      onError={showError}
+      onFirstPage={firstPage}
+    />
 
     {#if dragging}<div class="drop" aria-hidden="true">Drop to open</div>{/if}
 

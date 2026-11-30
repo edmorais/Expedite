@@ -8,6 +8,8 @@
   import Outline, { type OutlineNode } from "./Outline.svelte";
   import Thumbnails from "./Thumbnails.svelte";
   import type { Position } from "#lib/layout.svelte.ts";
+  import { COVER_WIDTH, canvasToJpeg } from "#lib/covers.ts";
+  import type { LoadedInfo } from "#lib/workspace/loaded.ts";
 
   let {
     file,
@@ -18,8 +20,11 @@
     onError,
     onFirstPage,
     onModified,
+    onLoaded,
   }: {
     file: DocFile;
+    /** Called once the document is open, with its title and author and a way to make a cover. */
+    onLoaded?: (info: LoadedInfo) => void;
     /** Shown on screen. Hidden views stop drawing and, after a while, drop their pages. */
     visible?: boolean;
     /** The view keyboard shortcuts go to: the shown tab of the focused pane. */
@@ -125,6 +130,10 @@
       storage.onSetModified = () => onModified?.(true);
       storage.onResetModified = () => onModified?.(false);
       opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
+      opened.getMetadata().then(({ info }) => {
+        const meta = info as { Title?: string; Author?: string };
+        onLoaded?.({ title: meta.Title, author: meta.Author, cover: () => drawCover(opened) });
+      }).catch(() => onLoaded?.({ cover: () => drawCover(opened) }));
     } catch (err) {
       if (destroyed) return;
       loading = false;
@@ -132,6 +141,18 @@
       onError(`${file.name}: ${failed}`);
     }
   });
+
+  /** The first page, small, as a JPEG. */
+  async function drawCover(pdf: PDFDocumentProxy): Promise<Blob | null> {
+    const first = await pdf.getPage(1);
+    const base = first.getViewport({ scale: 1 });
+    const viewport = first.getViewport({ scale: COVER_WIDTH / base.width });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    await first.render({ canvas, viewport }).promise;
+    return canvasToJpeg(canvas);
+  }
 
   function describe(err: unknown): string {
     const name = (err as { name?: string })?.name;
@@ -167,6 +188,7 @@
         if (!location || loading) return;
         onPosition?.({
           page: location.pageNumber,
+          fraction: pageCount > 1 ? (location.pageNumber - 1) / (pageCount - 1) : 1,
           scale: scalePreset && scalePreset !== "custom" && isNaN(Number(scalePreset)) ? scalePreset : location.scale,
           top: Math.round(location.top),
           left: Math.round(location.left),

@@ -26,6 +26,11 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2"
 rfd = "0.18.0"
 tauri-plugin-single-instance = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+# Adds opened files to Windows' recent documents (the taskbar jump list).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
 
 # Small and fast release builds. See https://tauri.app/concept/size/
 [profile.release]

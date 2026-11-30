@@ -4,7 +4,9 @@
   // hidden a long time. Tabs never shown yet load when first shown.
   import Icon from "#lib/components/Icon.svelte";
   import type { DocFile } from "#lib/documents.ts";
-  import { closeTab, layout, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { closeTab, findTab, layout, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { needsCover, saveCover, setDocumentInfo } from "#lib/history.svelte.ts";
+  import type { LoadedInfo } from "./loaded.ts";
   import TabStrip from "./TabStrip.svelte";
   import StartPage from "./StartPage.svelte";
   import { drag } from "./drag.svelte";
@@ -12,11 +14,14 @@
   let {
     pane,
     onOpen,
+    onOpenPath,
     onError,
     onFirstPage,
   }: {
     pane: Pane;
     onOpen: (paneId: string) => void;
+    /** Opens a file from the history in this pane. */
+    onOpenPath: (path: string, paneId: string) => void;
     onError: (message: string) => void;
     onFirstPage: (file: DocFile, ms: number) => void;
   } = $props();
@@ -25,6 +30,22 @@
   const BookView = () => import("#lib/books/BookView.svelte");
 
   let focused = $derived(layout.focus === pane.id);
+
+  /** Keeps the title, author and cover in the history, after the first page is up. */
+  function loaded(tabId: string, info: LoadedInfo) {
+    setTimeout(async () => {
+      const id = findTab(tabId)?.docId;
+      if (id == null) return;
+      try {
+        await setDocumentInfo(id, info.title, info.author);
+        if (!(await needsCover(id))) return;
+        const cover = await info.cover();
+        if (cover) await saveCover(id, cover);
+      } catch (err) {
+        console.warn("Could not keep this document's cover", err);
+      }
+    }, 800);
+  }
   let target = $derived(drag.target && drag.target.pane === pane.id && !("index" in drag.target) ? drag.target : null);
 </script>
 
@@ -36,7 +57,7 @@
       {#if shown || tab.loaded}
         <div class="view" class:hidden={!shown} role="tabpanel">
           {#if tab.kind === "start"}
-            <StartPage onOpen={() => onOpen(pane.id)} />
+            <StartPage onOpen={() => onOpen(pane.id)} onOpenPath={(path) => onOpenPath(path, pane.id)} visible={shown} />
           {:else if tab.missing || !tab.file}
             <div class="message">
               <Icon name="alert" size={20} />
@@ -53,6 +74,7 @@
                 initial={tab.position}
                 onPosition={(p) => setPosition(tab.id, p)}
                 onModified={(m) => setModified(tab.id, m)}
+                onLoaded={(info) => loaded(tab.id, info)}
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
               />
@@ -68,6 +90,7 @@
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
                 onFocus={() => (layout.focus = pane.id)}
+                onLoaded={(info) => loaded(tab.id, info)}
               />
             {/await}
           {/if}

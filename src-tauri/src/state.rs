@@ -28,6 +28,11 @@ impl AppState {
         self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Covers for the start page: %LOCALAPPDATA%\Expedite\covers.
+    pub fn covers_dir(&self) -> PathBuf {
+        self.cache_dir.join("covers")
+    }
+
     pub fn last_dir(&self) -> Option<PathBuf> {
         self.last_dir.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }

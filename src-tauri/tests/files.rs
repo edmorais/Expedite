@@ -25,7 +25,7 @@ fn setup() -> (tempfile::TempDir, Registry, u64) {
 #[test]
 fn serves_ranges_of_registered_files() {
     let (_dir, registry, id) = setup();
-    let res = serve(&registry, &request(&format!("http://expedite.localhost/{id}"), "GET", Some("bytes=10-19")));
+    let res = serve(&registry, std::path::Path::new("covers"), &request(&format!("http://expedite.localhost/{id}"), "GET", Some("bytes=10-19")));
     assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(res.body(), &(10u8..20).collect::<Vec<_>>());
     assert_eq!(res.headers()["content-range"], "bytes 10-19/1000");
@@ -37,10 +37,10 @@ fn serves_ranges_of_registered_files() {
 #[test]
 fn serves_whole_files_and_heads() {
     let (_dir, registry, id) = setup();
-    let res = serve(&registry, &request(&format!("http://expedite.localhost/{id}"), "GET", None));
+    let res = serve(&registry, std::path::Path::new("covers"), &request(&format!("http://expedite.localhost/{id}"), "GET", None));
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.body().len(), 1000);
-    let res = serve(&registry, &request(&format!("http://expedite.localhost/{id}"), "HEAD", None));
+    let res = serve(&registry, std::path::Path::new("covers"), &request(&format!("http://expedite.localhost/{id}"), "HEAD", None));
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.body().is_empty());
     assert_eq!(res.headers()["content-length"], "1000");
@@ -49,11 +49,11 @@ fn serves_whole_files_and_heads() {
 #[test]
 fn refuses_unknown_ids_and_bad_ranges() {
     let (_dir, registry, id) = setup();
-    let res = serve(&registry, &request("http://expedite.localhost/999", "GET", None));
+    let res = serve(&registry, std::path::Path::new("covers"), &request("http://expedite.localhost/999", "GET", None));
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
-    let res = serve(&registry, &request("http://expedite.localhost/..%2F..%2Fsecret", "GET", None));
+    let res = serve(&registry, std::path::Path::new("covers"), &request("http://expedite.localhost/..%2F..%2Fsecret", "GET", None));
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
-    let res = serve(&registry, &request(&format!("http://expedite.localhost/{id}"), "GET", Some("bytes=5000-")));
+    let res = serve(&registry, std::path::Path::new("covers"), &request(&format!("http://expedite.localhost/{id}"), "GET", Some("bytes=5000-")));
     assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
 }
 
@@ -73,4 +73,38 @@ fn documents_in_args_skips_the_program_and_other_arguments() {
     let args = ["expedite.exe", "--flag", "book.EPUB", r"D:\docs\a.pdf", "notes.txt"].map(std::ffi::OsString::from);
     let paths = documents_in_args(args, cwd);
     assert_eq!(paths, vec![cwd.join("book.EPUB"), std::path::PathBuf::from(r"D:\docs\a.pdf")]);
+}
+
+#[test]
+fn fingerprints_follow_content_not_name() {
+    use expedite_lib::files::fingerprint;
+    let dir = tempfile::tempdir().unwrap();
+    let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let a = dir.path().join("a.pdf");
+    let b = dir.path().join("renamed.pdf");
+    std::fs::write(&a, &big).unwrap();
+    std::fs::write(&b, &big).unwrap();
+    assert_eq!(fingerprint(&a).unwrap(), fingerprint(&b).unwrap());
+    let mut changed = big.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    std::fs::write(&b, &changed).unwrap();
+    assert_ne!(fingerprint(&a).unwrap(), fingerprint(&b).unwrap());
+    let small = dir.path().join("small.pdf");
+    std::fs::write(&small, b"%PDF-1.7 tiny").unwrap();
+    assert_eq!(fingerprint(&small).unwrap().len(), 32);
+}
+
+#[test]
+fn serves_covers_only_by_their_own_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("{}.jpg", "a".repeat(32));
+    std::fs::write(dir.path().join(&name), b"jpeg").unwrap();
+    let registry = Registry::default();
+    let res = serve(&registry, dir.path(), &request(&format!("http://expedite.localhost/cover/{name}"), "GET", None));
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.body(), b"jpeg");
+    for bad in ["../secret.jpg", "abc.jpg", "x.png"] {
+        let res = serve(&registry, dir.path(), &request(&format!("http://expedite.localhost/cover/{bad}"), "GET", None));
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{bad}");
+    }
 }

@@ -8,10 +8,12 @@
 
   let {
     onOpen,
+    onOpenPath,
     onError,
     onFirstPage,
   }: {
     onOpen: (paneId: string) => void;
+    onOpenPath: (path: string, paneId: string) => void;
     onError: (message: string) => void;
     onFirstPage: (file: DocFile, ms: number) => void;
   } = $props();
@@ -56,7 +58,7 @@
       ></div>
     {/if}
     <div class="slot" style:flex-grow={pane.size}>
-      <PaneView {pane} {onOpen} {onError} {onFirstPage} />
+      <PaneView {pane} {onOpen} {onOpenPath} {onError} {onFirstPage} />
     </div>
   {/each}
 </div>

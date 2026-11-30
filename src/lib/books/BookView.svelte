@@ -10,6 +10,8 @@
   import Outline, { type OutlineNode } from "#lib/pdf/Outline.svelte";
   import { loadFoliate, makeBook, metaText, type FoliateView, type Relocation, type TocItem } from "./foliate";
   import { bookCSS, bookFonts, bookPrefs, footnoteCSS, setBookPrefs } from "./prefs.svelte";
+  import { imageToCover } from "#lib/covers.ts";
+  import type { LoadedInfo } from "#lib/workspace/loaded.ts";
 
   let {
     file,
@@ -20,8 +22,11 @@
     onError,
     onFirstPage,
     onFocus,
+    onLoaded,
   }: {
     file: DocFile;
+    /** Called once the book is open, with its title and author and a way to make a cover. */
+    onLoaded?: (info: LoadedInfo) => void;
     visible?: boolean;
     active?: boolean;
     initial?: Position;
@@ -118,6 +123,14 @@
       marks = el.getSectionFractions();
       loading = false;
       onFirstPage?.(performance.now() - started);
+      onLoaded?.({
+        title: metaText(book.metadata?.title) || undefined,
+        author: metaText(book.metadata?.author) || undefined,
+        cover: async () => {
+          const image = await book.getCover?.().catch(() => null);
+          return image ? imageToCover(image) : null;
+        },
+      });
     } catch (err) {
       if (destroyed) return;
       loading = false;
