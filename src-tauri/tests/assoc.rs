@@ -50,6 +50,18 @@ fn registers_and_removes_types_without_taking_them_over() {
 }
 
 #[test]
+fn types_use_their_own_icons_when_installed() {
+    use expedite_lib::assoc::icon_for;
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("expedite.exe");
+    // Without the icons, Expedite's own.
+    assert_eq!(icon_for("pdf", &exe), format!("\"{}\",0", exe.display()));
+    std::fs::create_dir_all(dir.path().join("filetypes")).unwrap();
+    std::fs::write(dir.path().join("filetypes").join("pdf.ico"), b"ico").unwrap();
+    assert_eq!(icon_for("pdf", &exe), format!("\"{}\",0", dir.path().join("filetypes").join("pdf.ico").display()));
+}
+
+#[test]
 fn first_install_registers_defaults_once() {
     let root = format!(r"Software\ExpediteTest-{}-once", std::process::id());
     let _cleanup = Scratch(root.clone());
@@ -57,10 +69,14 @@ fn first_install_registers_defaults_once() {
     let exe = std::path::Path::new(r"C:\Expedite\expedite.exe");
     assert!(r.register_once(exe).unwrap());
     assert!(r.is_registered("pdf") && r.is_registered("epub"));
-    // The user turns EPUB off; an update must not turn it back on.
+    // The user turns EPUB off; an update must not turn it back on, but brings PDF's command
+    // up to date with where Expedite now is.
     r.unregister("epub").unwrap();
-    assert!(!r.register_once(exe).unwrap());
+    let moved = std::path::Path::new(r"D:\Apps\Expedite\expedite.exe");
+    assert!(!r.register_once(moved).unwrap());
     assert!(!r.is_registered("epub"));
+    let command: String = hkcu().open_subkey(format!(r"{root}\Classes\Expedite.pdf\shell\open\command")).unwrap().get_value("").unwrap();
+    assert!(command.starts_with(r#""D:\Apps\Expedite\expedite.exe""#), "{command}");
     r.unregister_all().unwrap();
     assert!(r.file_types().iter().all(|t| !t.registered));
     // After uninstalling, a new install starts fresh.

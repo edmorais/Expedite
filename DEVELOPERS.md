@@ -106,6 +106,12 @@ npm run tauri icon src-tauri/icons/icon-source.svg
 
 Then delete the `android` and `ios` folders that the second command also creates in `src-tauri/icons`, and copy `src-tauri/icons/32x32.png` to `static/favicon.png`.
 
+`scripts/make-file-icons.mjs` draws the icons File Explorer shows for documents Expedite is registered for (`src-tauri/icons/filetypes/<format>.ico`): a page with the books and a label with the format in a 3×5 pixel font. Each size is drawn on its own so the type stays on whole pixels. The installer puts them in a `filetypes` folder next to `expedite.exe`.
+
+```powershell
+node scripts/make-file-icons.mjs
+```
+
 ## Building
 
 ```powershell

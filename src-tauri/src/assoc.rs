@@ -116,7 +116,7 @@ impl Registrar {
         let (class, _) = hkcu.create_subkey(format!(r"{}\{id}", self.classes()))?;
         class.set_value("", &label)?;
         class.set_value("FriendlyTypeName", &label)?;
-        class.create_subkey("DefaultIcon")?.0.set_value("", &format!("\"{exe}\",0"))?;
+        class.create_subkey("DefaultIcon")?.0.set_value("", &icon_for(kind, Path::new(exe.as_ref())))?;
         let (open, _) = class.create_subkey(r"shell\open")?;
         open.set_value("", &format!("Open with {APP_NAME}"))?;
         open.create_subkey("command")?.0.set_value("", &format!("\"{exe}\" \"%1\""))?;
@@ -169,12 +169,17 @@ impl Registrar {
     }
 
     /// On a first install, registers the default types; later installs (updates) leave the
-    /// user's choices alone.
+    /// user's choices alone, but bring the registered types' icons and command up to date.
     #[cfg(windows)]
     pub fn register_once(&self, exe: &Path) -> io::Result<bool> {
         let hkcu = Self::hkcu();
         let (marker, _) = hkcu.create_subkey(self.marker())?;
         if marker.get_value::<u32, _>("FileTypesSetUp").is_ok() {
+            for (kind, _) in TYPES {
+                if self.is_registered(kind) {
+                    self.register(kind, exe)?;
+                }
+            }
             return Ok(false);
         }
         for kind in DEFAULT_TYPES {
@@ -203,6 +208,16 @@ impl Registrar {
     #[cfg(not(windows))]
     pub fn register_once(&self, _exe: &Path) -> io::Result<bool> {
         Ok(false)
+    }
+}
+
+/// The icon File Explorer shows for a type: its own (installed next to Expedite, in `filetypes`),
+/// or Expedite's when that is missing.
+pub fn icon_for(kind: &str, exe: &Path) -> String {
+    let own = exe.parent().map(|d| d.join("filetypes").join(format!("{kind}.ico")));
+    match own {
+        Some(path) if path.exists() => format!("\"{}\",0", path.display()),
+        _ => format!("\"{}\",0", exe.display()),
     }
 }
 

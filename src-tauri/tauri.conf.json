@@ -43,7 +43,8 @@
     "resources": {
       "licenses/": "licenses/",
       "../THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES.md",
-      "../LICENSE": "licenses/Expedite-LICENSE.txt"
+      "../LICENSE": "licenses/Expedite-LICENSE.txt",
+      "icons/filetypes/*.ico": "filetypes/"
     },
     "windows": {
       "nsis": {
