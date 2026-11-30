@@ -1,6 +1,6 @@
 {
   "name": "expedite",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "A fast PDF and EPUB reader for Windows",
   "private": true,
   "type": "module",
