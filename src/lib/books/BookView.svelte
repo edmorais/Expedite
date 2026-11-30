@@ -2,12 +2,12 @@
   // One e-book (EPUB, MOBI, AZW3, FB2, FBZ, CBZ), read with foliate-js and Expedite's toolbar,
   // contents, search, typography and progress bar. Reflowable books follow the theme's colors.
   import { onDestroy, onMount, tick } from "svelte";
-  import type { DocFile } from "$lib/documents";
-  import type { Position } from "$lib/layout.svelte";
-  import { inTauri } from "$lib/api";
-  import { currentPalette, theme } from "$lib/theme.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Outline, { type OutlineNode } from "$lib/pdf/Outline.svelte";
+  import type { DocFile } from "#lib/documents.ts";
+  import type { Position } from "#lib/layout.svelte.ts";
+  import { inTauri } from "#lib/api.ts";
+  import { currentPalette, theme } from "#lib/theme.svelte.ts";
+  import Icon from "#lib/components/Icon.svelte";
+  import Outline, { type OutlineNode } from "#lib/pdf/Outline.svelte";
   import { loadFoliate, makeBook, metaText, type FoliateView, type Relocation, type TocItem } from "./foliate";
   import { bookCSS, bookFonts, bookPrefs, footnoteCSS, setBookPrefs } from "./prefs.svelte";
 
@@ -86,8 +86,10 @@
         e.preventDefault();
         openExternal((e as CustomEvent<{ href_: string }>).detail.href_);
       });
-      const { FootnoteHandler } = await import("$foliate/footnotes.js");
-      const footnotes = new FootnoteHandler();
+      const { FootnoteHandler } = await import("#foliate/footnotes.js");
+      // foliate-js is untyped JavaScript; its events carry what is noted on each listener.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const footnotes: any = new FootnoteHandler();
       // The note's view loads only once it is in the page, so it goes into the (still hidden)
       // pop-up before it renders, and the pop-up shows when it has.
       footnotes.addEventListener("before-render", (e: CustomEvent<{ view: FoliateView }>) => {

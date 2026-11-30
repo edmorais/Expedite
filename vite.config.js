@@ -29,7 +29,6 @@ export default defineConfig(async () => ({
     await sveltekit({
       preprocess: vitePreprocess(),
       adapter: adapter({ fallback: "index.html" }),
-      alias: { $lib: "src/lib", $foliate: "vendor/foliate-js" },
     }),
   ],
 

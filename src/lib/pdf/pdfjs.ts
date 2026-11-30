@@ -1,7 +1,7 @@
 // Loads PDF.js on first use, so Expedite starts without it, and opens PDFs through a range
 // transport: PDF.js asks for the parts of the file it needs, and only those are read.
 
-import type { DocFile } from "$lib/documents";
+import type { DocFile } from "#lib/documents.ts";
 
 type Lib = typeof import("pdfjs-dist");
 type Viewer = typeof import("pdfjs-dist/web/pdf_viewer.mjs");

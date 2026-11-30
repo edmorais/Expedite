@@ -3,8 +3,8 @@
 // Books render inside iframes, so the theme's colors and the bundled fonts are passed in as a
 // style sheet (`bookCSS`), with the fonts' files linked by absolute URL.
 
-import { api } from "$lib/api";
-import { currentPalette, theme } from "$lib/theme.svelte";
+import { api } from "#lib/api.ts";
+import { currentPalette, theme } from "#lib/theme.svelte.ts";
 import literataNormal from "@fontsource-variable/literata/files/literata-latin-standard-normal.woff2?url";
 import literataItalic from "@fontsource-variable/literata/files/literata-latin-standard-italic.woff2?url";
 import sourceSansNormal from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url";

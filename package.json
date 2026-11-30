@@ -4,6 +4,10 @@
   "description": "A fast PDF and EPUB reader for Windows",
   "private": true,
   "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*",
+    "#foliate/*": "./vendor/foliate-js/*"
+  },
   "scripts": {
     "predev": "node scripts/copy-pdfjs.mjs && node scripts/fetch-foliate.mjs",
     "dev": "vite dev",
@@ -11,8 +15,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "check": "node scripts/fetch-foliate.mjs && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "node scripts/fetch-foliate.mjs && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri"
   },
   "license": "MIT",

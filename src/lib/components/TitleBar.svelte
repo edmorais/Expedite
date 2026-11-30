@@ -3,7 +3,7 @@
   // double-click it to maximize.
   import { onDestroy, onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { inTauri } from "$lib/api";
+  import { inTauri } from "#lib/api.ts";
   import Icon from "./Icon.svelte";
   import Mark from "./Mark.svelte";
 

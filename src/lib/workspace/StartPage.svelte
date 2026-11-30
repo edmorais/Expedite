@@ -1,7 +1,7 @@
 <script lang="ts">
   // What a new tab shows. Recent files join it in M4.
-  import Icon from "$lib/components/Icon.svelte";
-  import Mark from "$lib/components/Mark.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import Mark from "#lib/components/Mark.svelte";
 
   let { onOpen }: { onOpen: () => void } = $props();
 </script>

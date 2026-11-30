@@ -1,10 +1,13 @@
 // Opening e-books with foliate-js (vendor/foliate-js). It loads on first use.
 //
+// foliate-js is plain JavaScript; its modules are used untyped (`Untyped`), and the parts
+// Expedite relies on are typed here.
+//
 // Zip-based books (EPUB, FBZ, CBZ) are read by range through the document's `read()`, so a large
 // comic archive opens without being read whole. MOBI, AZW3 and FB2 are read whole; they are
 // usually small.
 
-import type { DocFile } from "$lib/documents";
+import type { DocFile } from "#lib/documents.ts";
 
 /** The parts of foliate-js's book object Expedite uses. */
 export interface Book {
@@ -70,17 +73,20 @@ export type SearchResult =
   | { progress: number }
   | { label: string; subitems: { cfi: string; excerpt: { pre: string; match: string; post: string } }[] };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Untyped = any;
+
 let loading: Promise<void> | null = null;
 
 /** Registers <foliate-view>. */
 export function loadFoliate(): Promise<void> {
-  loading ??= import("$foliate/view.js").then(() => {});
+  loading ??= import("#foliate/view.js").then(() => {});
   loading.catch(() => (loading = null));
   return loading;
 }
 
 async function zipLoader(file: DocFile) {
-  const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } = await import("$foliate/vendor/zip.js");
+  const { configure, ZipReader, BlobReader, TextWriter, BlobWriter }: Untyped = await import("#foliate/vendor/zip.js");
   configure({ useWebWorkers: false });
   // A zip.js reader over the document's bytes, read by range. It extends BlobReader for zip.js's
   // stream plumbing (its Reader base class is not exported), but never reads a blob.
@@ -88,7 +94,7 @@ async function zipLoader(file: DocFile) {
     constructor() {
       super(new Blob([]));
       this.size = file.size;
-      this.chunkSize = 512 * 1024;
+      (this as Untyped).chunkSize = 512 * 1024;
     }
     readUint8Array(offset: number, length: number) {
       return file.read(offset, Math.min(file.size, offset + length));
@@ -130,30 +136,30 @@ function imageType(name: string): string | undefined {
 export async function makeBook(file: DocFile): Promise<Book> {
   switch (file.kind) {
     case "epub": {
-      const { EPUB } = await import("$foliate/epub.js");
+      const { EPUB }: Untyped = await import("#foliate/epub.js");
       return new EPUB(await zipLoader(file)).init();
     }
     case "cbz": {
-      const { makeComicBook } = await import("$foliate/comic-book.js");
+      const { makeComicBook }: Untyped = await import("#foliate/comic-book.js");
       return makeComicBook(await zipLoader(file), { name: file.name });
     }
     case "fbz": {
       const loader = await zipLoader(file);
       const entry = loader.entries.find((e) => e.filename.toLowerCase().endsWith(".fb2")) ?? loader.entries[0];
       const blob = (await loader.loadBlob(entry.filename)) as Blob;
-      const { makeFB2 } = await import("$foliate/fb2.js");
+      const { makeFB2 }: Untyped = await import("#foliate/fb2.js");
       return makeFB2(blob);
     }
     case "fb2": {
-      const { makeFB2 } = await import("$foliate/fb2.js");
+      const { makeFB2 }: Untyped = await import("#foliate/fb2.js");
       return makeFB2(await file.blob());
     }
     case "mobi":
     case "azw3": {
       const blob = await file.blob();
-      const { isMOBI, MOBI } = await import("$foliate/mobi.js");
+      const { isMOBI, MOBI }: Untyped = await import("#foliate/mobi.js");
       if (!(await isMOBI(blob))) throw new Error("This file is damaged or is not a Kindle book.");
-      const fflate = await import("$foliate/vendor/fflate.js");
+      const fflate: Untyped = await import("#foliate/vendor/fflate.js");
       return new MOBI({ unzlib: fflate.unzlibSync }).open(blob);
     }
     default:

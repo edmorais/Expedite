@@ -5,8 +5,8 @@
 
 <script lang="ts">
   // App-wide settings. Changes apply at once.
-  import { openDialog } from "$lib/modal.svelte";
-  import { api, inTauri } from "$lib/api";
+  import { openDialog } from "#lib/modal.svelte.ts";
+  import { api, inTauri } from "#lib/api.ts";
   import {
     applyTheme,
     cleanFontName,
@@ -18,8 +18,8 @@
     typeThemes,
     type Appearance,
     type ThemeSettings,
-  } from "$lib/theme.svelte";
-  import { display, setTextSize, textSizes } from "$lib/display.svelte";
+  } from "#lib/theme.svelte.ts";
+  import { display, setTextSize, textSizes } from "#lib/display.svelte.ts";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import Mark from "./Mark.svelte";

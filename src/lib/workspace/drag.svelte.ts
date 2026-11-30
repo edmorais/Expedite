@@ -4,7 +4,7 @@
 // Drop a tab on a tab strip to move it there, on the middle of a pane to move it into that pane,
 // or near a pane's left or right edge to open a new pane there. Hold Ctrl to copy instead.
 
-import { MAX_PANES, layout, moveTab } from "$lib/layout.svelte";
+import { MAX_PANES, layout, moveTab } from "#lib/layout.svelte.ts";
 
 export type DropTarget =
   | { pane: string; index: number }

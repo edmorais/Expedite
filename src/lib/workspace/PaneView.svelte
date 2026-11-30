@@ -2,9 +2,9 @@
   // One pane: its tab strip and its tabs' views. Only the shown tab is visible; other tabs that
   // were shown stay loaded (so switching back is instant) until they are unloaded for being
   // hidden a long time. Tabs never shown yet load when first shown.
-  import Icon from "$lib/components/Icon.svelte";
-  import type { DocFile } from "$lib/documents";
-  import { closeTab, layout, setModified, setPosition, type Pane } from "$lib/layout.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import type { DocFile } from "#lib/documents.ts";
+  import { closeTab, layout, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
   import TabStrip from "./TabStrip.svelte";
   import StartPage from "./StartPage.svelte";
   import { drag } from "./drag.svelte";
@@ -21,8 +21,8 @@
     onFirstPage: (file: DocFile, ms: number) => void;
   } = $props();
 
-  const PdfView = () => import("$lib/pdf/PdfView.svelte");
-  const BookView = () => import("$lib/books/BookView.svelte");
+  const PdfView = () => import("#lib/pdf/PdfView.svelte");
+  const BookView = () => import("#lib/books/BookView.svelte");
 
   let focused = $derived(layout.focus === pane.id);
   let target = $derived(drag.target && drag.target.pane === pane.id && !("index" in drag.target) ? drag.target : null);

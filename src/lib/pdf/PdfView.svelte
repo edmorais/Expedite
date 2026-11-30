@@ -2,12 +2,12 @@
   // One PDF, read with PDF.js's PDFViewer component and Expedite's own toolbar, sidebar and
   // find bar. PDF.js draws only the pages in view; the file loads by range (see pdfjs.ts).
   import { onDestroy, onMount, tick } from "svelte";
-  import type { DocFile } from "$lib/documents";
-  import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import type { DocFile } from "#lib/documents.ts";
+  import Icon, { type IconName } from "#lib/components/Icon.svelte";
   import { loadPdfjs, openPdf, type PDFDocumentProxy, type Pdfjs } from "./pdfjs";
   import Outline, { type OutlineNode } from "./Outline.svelte";
   import Thumbnails from "./Thumbnails.svelte";
-  import type { Position } from "$lib/layout.svelte";
+  import type { Position } from "#lib/layout.svelte.ts";
 
   let {
     file,

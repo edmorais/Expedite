@@ -1,8 +1,8 @@
 <script lang="ts">
   // The panes, side by side, with draggable dividers between them. Double-click a divider to make
   // the panes equal.
-  import type { DocFile } from "$lib/documents";
-  import { equalize, layout, resizeAt } from "$lib/layout.svelte";
+  import type { DocFile } from "#lib/documents.ts";
+  import { equalize, layout, resizeAt } from "#lib/layout.svelte.ts";
   import PaneView from "./PaneView.svelte";
   import { drag } from "./drag.svelte";
 

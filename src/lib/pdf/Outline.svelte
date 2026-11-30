@@ -9,7 +9,7 @@
 
 <script lang="ts">
   // The document's outline (its bookmarks), as a tree. Click an entry to go there.
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import Self from "./Outline.svelte";
 
   let {

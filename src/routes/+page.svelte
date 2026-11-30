@@ -2,12 +2,12 @@
   // The main window: the title bar and the panes of tabs.
   import { onDestroy, onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { api, inTauri } from "$lib/api";
-  import { applyTheme, readThemeSettings } from "$lib/theme.svelte";
-  import { initDisplay } from "$lib/display.svelte";
-  import { initBookPrefs } from "$lib/books/prefs.svelte";
-  import { modal } from "$lib/modal.svelte";
-  import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "$lib/documents";
+  import { api, inTauri } from "#lib/api.ts";
+  import { applyTheme, readThemeSettings } from "#lib/theme.svelte.ts";
+  import { initDisplay } from "#lib/display.svelte.ts";
+  import { initBookPrefs } from "#lib/books/prefs.svelte.ts";
+  import { modal } from "#lib/modal.svelte.ts";
+  import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
   import {
     activeTab,
     closeTab,
@@ -24,11 +24,11 @@
     selectTab,
     split,
     unloadIdle,
-  } from "$lib/layout.svelte";
-  import TitleBar from "$lib/components/TitleBar.svelte";
-  import AppSettings from "$lib/components/AppSettings.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Workspace from "$lib/workspace/Workspace.svelte";
+  } from "#lib/layout.svelte.ts";
+  import TitleBar from "#lib/components/TitleBar.svelte";
+  import AppSettings from "#lib/components/AppSettings.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import Workspace from "#lib/workspace/Workspace.svelte";
 
   let version = $state("");
   let showSettings = $state(false);
@@ -90,12 +90,12 @@
     const launching = launchFiles().catch((err): Opened => ({ files: [], errors: [String(err)] }));
     launching.then((l) => {
       if (l.files.some((f) => f.kind === "pdf")) {
-        import("$lib/pdf/PdfView.svelte");
-        import("$lib/pdf/pdfjs").then((m) => m.loadPdfjs());
+        import("#lib/pdf/PdfView.svelte");
+        import("#lib/pdf/pdfjs.ts").then((m) => m.loadPdfjs());
       }
       if (l.files.some((f) => f.kind !== "pdf")) {
-        import("$lib/books/BookView.svelte");
-        import("$lib/books/foliate").then((m) => m.loadFoliate());
+        import("#lib/books/BookView.svelte");
+        import("#lib/books/foliate.ts").then((m) => m.loadFoliate());
       }
     });
     const session = loadSession().catch(() => null);

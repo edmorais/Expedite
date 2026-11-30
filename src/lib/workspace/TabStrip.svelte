@@ -1,8 +1,8 @@
 <script lang="ts">
   // A pane's tabs. Click to show a tab, middle-click or × to close it, drag to move it (within
   // the strip, to another pane, or to a pane's edge to split). Ctrl while dropping copies it.
-  import Icon from "$lib/components/Icon.svelte";
-  import { MAX_PANES, activate, closeTab, layout, newTab, split, type Pane } from "$lib/layout.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import { MAX_PANES, activate, closeTab, layout, newTab, split, type Pane } from "#lib/layout.svelte.ts";
   import { drag, pressTab } from "./drag.svelte";
 
   let { pane, focused }: { pane: Pane; focused: boolean } = $props();
