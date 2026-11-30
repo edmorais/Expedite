@@ -276,3 +276,146 @@ pub async fn ask(window: tauri::Window, title: String, message: String, ok: Stri
         .show();
     matches!(answer, rfd::MessageDialogResult::Custom(ref chosen) if *chosen == ok) || matches!(answer, rfd::MessageDialogResult::Ok)
 }
+
+// Saving annotated PDFs
+
+fn header<'a>(request: &'a tauri::ipc::Request, name: &str) -> Option<&'a str> {
+    request.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+fn raw_body<'a>(request: &'a tauri::ipc::Request) -> Result<&'a [u8]> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes),
+        _ => Err(crate::error::Error::msg("Expected the file's bytes as the request body")),
+    }
+}
+
+/// The registered file a save request names (`x-file`). Only files the user opened can be saved.
+fn requested_file(state: &AppState, request: &tauri::ipc::Request) -> Result<PathBuf> {
+    header(request, "x-file")
+        .and_then(|v| v.parse::<u64>().ok())
+        .and_then(|id| state.files.path(id))
+        .ok_or_else(|| crate::error::Error::msg("This document is not open"))
+}
+
+/// Saves an annotated PDF into its original file (the bytes are the request body). The file
+/// must not have changed on disk since `x-expected-modified`, unless `x-force` is "1".
+#[tauri::command]
+pub fn save_pdf(state: State<AppState>, request: tauri::ipc::Request) -> Result<files::SaveOutcome> {
+    let path = requested_file(&state, &request)?;
+    let bytes = raw_body(&request)?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err(crate::error::Error::msg("That is not a PDF"));
+    }
+    let expected: i64 = header(&request, "x-expected-modified").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let force = header(&request, "x-force") == Some("1");
+    let outcome = files::save_replacing(&path, bytes, expected, force)?;
+    if outcome.saved {
+        // The file's fingerprint changed; keep its history entry pointing at it.
+        let _ = documents_opened(state, vec![path.to_string_lossy().into_owned()], false);
+    }
+    Ok(outcome)
+}
+
+/// Saves an annotated PDF as a new file, chosen in a Save dialog. Gives its path, or nothing
+/// if the user cancelled.
+#[tauri::command]
+pub async fn save_pdf_copy(window: tauri::Window, state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<Option<String>> {
+    let original = requested_file(&state, &request)?;
+    let bytes = raw_body(&request)?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err(crate::error::Error::msg("That is not a PDF"));
+    }
+    let stem = original.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Document".into());
+    let mut dialog = rfd::FileDialog::new()
+        .set_title("Save a copy")
+        .set_file_name(format!("{stem} (annotated).pdf"))
+        .add_filter("PDF document", &["pdf"])
+        .set_parent(&window);
+    if let Some(dir) = original.parent() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(mut target) = dialog.save_file() else { return Ok(None) };
+    if target.extension().is_none() {
+        target.set_extension("pdf");
+    }
+    if dunce_eq(&target, &original) {
+        return Err(crate::error::Error::msg("To save into the open file, use Save (Ctrl+S)."));
+    }
+    files::write_new(&target, bytes)?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+fn dunce_eq(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Asks a question with three answers, in a native Windows dialog: "yes", "no" or "cancel".
+#[tauri::command]
+pub async fn ask3(window: tauri::Window, title: String, message: String, yes: String, no: String) -> &'static str {
+    let answer = rfd::MessageDialog::new()
+        .set_title(&title)
+        .set_description(&message)
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(yes.clone(), no.clone(), "Cancel".into()))
+        .set_parent(&window)
+        .show();
+    match answer {
+        rfd::MessageDialogResult::Custom(c) if c == yes => "yes",
+        rfd::MessageDialogResult::Custom(c) if c == no => "no",
+        rfd::MessageDialogResult::Yes => "yes",
+        rfd::MessageDialogResult::No => "no",
+        _ => "cancel",
+    }
+}
+
+// Book highlights and notes
+
+#[tauri::command]
+pub fn list_notes(state: State<AppState>, document: i64) -> Result<Vec<db::notes::Note>> {
+    db::notes::list(&state.db(), document)
+}
+
+#[tauri::command]
+pub fn add_note(
+    state: State<AppState>,
+    document: i64,
+    cfi: String,
+    color: String,
+    quote: String,
+    chapter: Option<String>,
+    note: Option<String>,
+) -> Result<i64> {
+    db::notes::add(&state.db(), document, &cfi, &color, &quote, chapter.as_deref(), note.as_deref())
+}
+
+#[tauri::command]
+pub fn update_note(state: State<AppState>, id: i64, color: String, note: Option<String>) -> Result<()> {
+    db::notes::update(&state.db(), id, &color, note.as_deref())
+}
+
+#[tauri::command]
+pub fn delete_note(state: State<AppState>, id: i64) -> Result<()> {
+    db::notes::delete(&state.db(), id)
+}
+
+/// Saves a book's notes as Markdown, in a file chosen in a Save dialog. Gives its path, or
+/// nothing if the user cancelled.
+#[tauri::command]
+pub async fn export_notes(window: tauri::Window, name: String, markdown: String) -> Result<Option<String>> {
+    let clean: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    let dialog = rfd::FileDialog::new()
+        .set_title("Export notes")
+        .set_file_name(format!("{} (notes).md", clean.trim()))
+        .add_filter("Markdown", &["md"])
+        .set_parent(&window);
+    let Some(mut target) = dialog.save_file() else { return Ok(None) };
+    if target.extension().is_none() {
+        target.set_extension("md");
+    }
+    files::write_new(&target, markdown.as_bytes())?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}

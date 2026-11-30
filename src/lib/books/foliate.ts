@@ -58,6 +58,9 @@ export interface FoliateView extends HTMLElement {
   clearSearch(): void;
   select(target: string): Promise<void>;
   deselect(): void;
+  getCFI(index: number, range: Range): string;
+  addAnnotation(annotation: { value: string }): Promise<unknown>;
+  deleteAnnotation(annotation: { value: string }): Promise<unknown>;
 }
 
 export interface Relocation {

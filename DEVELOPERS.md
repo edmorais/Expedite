@@ -10,6 +10,7 @@ How to build Expedite and how it is put together. For what Expedite does, see th
 - **Books:** [foliate-js](https://github.com/johnfactotum/foliate-js) for EPUB, MOBI, AZW3, FB2, FBZ and CBZ (`src/lib/books/`). It has no releases, so `scripts/fetch-foliate.mjs` fetches it at a pinned commit into `vendor/foliate-js` and checks the files against a pinned SHA-256. Zip-based books are read by range, like PDFs. Books render in iframes, so the theme's colors and the bundled fonts are passed in as a style sheet (`src/lib/books/prefs.svelte.ts`).
 - **Tabs and panes:** `src/lib/layout.svelte.ts` holds what is open where, and saves it (debounced) to the database's `session` table. The views are in `src/lib/workspace/`. Tabs are dragged with pointer events, because Tauri's handling of dropped files turns off HTML drag and drop inside the window on Windows.
 - **History:** `src-tauri/src/db/documents.rs` keeps every document opened, found by path or, after a rename or move, by fingerprint (a hash of its first and last 64 KB and its size). It holds positions, pins, titles and covers; covers are JPEGs in `%LOCALAPPDATA%\Expedite\covers`, made in the UI the first time a document opens and served at `http://expedite.localhost/cover/<fingerprint>.jpg`. Opening a file also adds it to Windows' recent documents, which the taskbar jump list shows once Expedite is registered for that file type (M7).
+- **Annotations:** PDFs use PDF.js's annotation editor; **Save** writes `saveDocument()`'s bytes into the file through a temporary file and a rename, after checking the file's modified time (`save_pdf`), then reopens it at the same place. Book highlights and notes are kept in the `book_annotations` table by history entry, drawn with foliate-js's overlayer, and exported as Markdown.
 - **One instance:** `tauri-plugin-single-instance` hands files from a second launch to the running window (`files-waiting` event, `take_waiting_files` command).
 - **Data:** SQLite through `rusqlite`, in `%APPDATA%\Expedite\expedite.db`. Migrations are in `src-tauri/src/db/migrations`.
 - **Themes:** the color and type themes come from [Billy](https://github.com/edmorais/Billy) (`src/lib/theme.svelte.ts`).
@@ -79,6 +80,12 @@ The targets are in [docs/PLAN.md](docs/PLAN.md), section 3.
 
 ```powershell
 cd src-tauri; cargo test
+```
+
+`scripts/e2e-annotations.mjs` checks annotating end to end in a release build: it highlights text in a PDF, saves it with Ctrl+S and checks the file, then highlights text in an EPUB and checks the database. It drives its own copy of Expedite through WebView2's remote debugging (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…`), with its own data folder.
+
+```powershell
+node scripts/e2e-annotations.mjs
 ```
 
 Type-check the UI with `npm run check`.

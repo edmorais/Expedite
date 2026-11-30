@@ -280,3 +280,61 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Ok(None));
     }
 }
+
+/// What happened when saving a document.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveOutcome {
+    pub saved: bool,
+    /// The file changed on disk since it was opened (or last saved), so nothing was written.
+    pub changed_on_disk: bool,
+    pub size: u64,
+    pub modified: i64,
+}
+
+fn modified_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Writes `bytes` to `path` safely: first to a temporary file beside it, then in its place, so
+/// a crash never leaves a half-written file. Unless `force`, does nothing when the file on disk
+/// was modified at another time than `expected_modified`.
+pub fn save_replacing(path: &Path, bytes: &[u8], expected_modified: i64, force: bool) -> Result<SaveOutcome> {
+    let meta = std::fs::metadata(path)?;
+    let current = modified_ms(&meta);
+    if !force && current != expected_modified {
+        return Ok(SaveOutcome { saved: false, changed_on_disk: true, size: meta.len(), modified: current });
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.expedite-saving"));
+    let result = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        // On Windows, rename replaces the existing file.
+        std::fs::rename(&temp, path)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(Error::msg(format!("Could not save {name}: {e}")));
+    }
+    let meta = std::fs::metadata(path)?;
+    Ok(SaveOutcome { saved: true, changed_on_disk: false, size: meta.len(), modified: modified_ms(&meta) })
+}
+
+/// Writes a new file (for Save a copy and exported notes), safely as above.
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    if path.exists() {
+        let modified = modified_ms(&std::fs::metadata(path)?);
+        save_replacing(path, bytes, modified, true)?;
+    } else {
+        std::fs::write(path, bytes)?;
+    }
+    Ok(())
+}

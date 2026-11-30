@@ -12,6 +12,19 @@
   import { bookCSS, bookFonts, bookPrefs, footnoteCSS, setBookPrefs } from "./prefs.svelte";
   import { imageToCover } from "#lib/covers.ts";
   import type { LoadedInfo } from "#lib/workspace/loaded.ts";
+  import {
+    NOTE_COLORS,
+    addNote,
+    colorHex,
+    deleteNote,
+    exportNotes,
+    listNotes,
+    notesMarkdown,
+    updateNote,
+    type Note,
+    type NoteColor,
+  } from "./notes.ts";
+  import { notify } from "#lib/notices.svelte.ts";
 
   let {
     file,
@@ -23,8 +36,11 @@
     onFirstPage,
     onFocus,
     onLoaded,
+    docId = null,
   }: {
     file: DocFile;
+    /** The book's entry in the history, which its highlights and notes belong to. */
+    docId?: number | null;
     /** Called once the book is open, with its title and author and a way to make a cover. */
     onLoaded?: (info: LoadedInfo) => void;
     visible?: boolean;
@@ -51,7 +67,7 @@
   let zoom = $state("fit-page");
 
   let sidebarOpen = $state(false);
-  let sidebarTab: "contents" | "results" = $state("contents");
+  let sidebarTab: "contents" | "notes" | "results" = $state("contents");
   let toc: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);
@@ -66,6 +82,16 @@
 
   let menu: "type" | null = $state(null);
   let footnote: { view: HTMLElement; href: string } | null = $state.raw(null);
+
+  // Highlights and notes
+  let stage: HTMLDivElement = $state()!;
+  let notes: Note[] = $state([]);
+  let author = $state("");
+  type Spot = { x: number; top: number; bottom: number };
+  let selection: ({ index: number; range: Range } & Spot) | null = $state.raw(null);
+  let editing: ({ note: Note; text: string } & Spot) | null = $state(null);
+  let compareCfi: (a: string, b: string) => number = () => 0;
+  let Overlayer: { highlight: unknown } | null = null;
   let footnoteBox: HTMLDivElement | undefined = $state();
 
   const toNodes = (items: TocItem[] | null | undefined): OutlineNode[] =>
@@ -86,7 +112,10 @@
         location = detail;
         if (!loading) onPosition?.({ cfi: detail.cfi, fraction: detail.fraction });
       });
-      el.addEventListener("load", (e) => onSectionLoad((e as CustomEvent<{ doc: Document }>).detail.doc));
+      el.addEventListener("load", (e) => {
+        const { doc, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail;
+        onSectionLoad(doc, index);
+      });
       el.addEventListener("external-link", (e) => {
         e.preventDefault();
         openExternal((e as CustomEvent<{ href_: string }>).detail.href_);
@@ -110,9 +139,32 @@
       });
       el.addEventListener("link", (e) => footnotes.handle(el.book, e));
 
+      const [overlayer, cfi, saved] = await Promise.all([
+        import("#foliate/overlayer.js"),
+        import("#foliate/epubcfi.js"),
+        listNotes(docId, file.key).catch(() => [] as Note[]),
+      ]);
+      Overlayer = overlayer.Overlayer;
+      compareCfi = cfi.compare;
+      notes = sortNotes(saved);
+      el.addEventListener("create-overlay", () => {
+        for (const n of notes) el.addAnnotation({ value: n.cfi });
+      });
+      el.addEventListener("draw-annotation", (e) => {
+        const { draw, annotation } = (e as CustomEvent<{ draw: (f: unknown, o: unknown) => void; annotation: { value: string } }>).detail;
+        const n = notes.find((x) => x.cfi === annotation.value);
+        draw(Overlayer!.highlight, { color: colorHex(n?.color ?? "yellow") });
+      });
+      el.addEventListener("show-annotation", (e) => {
+        const { value, range } = (e as CustomEvent<{ value: string; range: Range }>).detail;
+        const n = notes.find((x) => x.cfi === value);
+        if (n) openEditor(n, spotOf(range));
+      });
+
       await el.open(book);
       if (destroyed) return;
       view = el;
+      author = metaText(book.metadata?.author);
       fixed = el.isFixedLayout;
       rtl = book.dir === "rtl";
       title = metaText(book.metadata?.title) || file.name;
@@ -149,14 +201,127 @@
     host?.replaceChildren();
   });
 
-  function onSectionLoad(doc: Document) {
+  function onSectionLoad(doc: Document, index: number) {
     // Keys and clicks inside the book's iframe do not reach the window.
     doc.addEventListener("keydown", (e) => onkeydown(e, true));
     doc.addEventListener("pointerdown", () => {
       onFocus?.();
       menu = null;
+      selection = null;
+    });
+    // Selecting text offers to highlight it.
+    doc.addEventListener("pointerup", () => setTimeout(() => checkSelection(doc, index), 0));
+  }
+
+  // Highlights and notes
+
+  function sortNotes(list: Note[]): Note[] {
+    return [...list].sort((a, b) => {
+      try {
+        return compareCfi(a.cfi, b.cfi);
+      } catch {
+        return a.id - b.id;
+      }
     });
   }
+
+  /** Where a range in the book is, in the stage's coordinates. */
+  function spotOf(range: Range): Spot {
+    const r = range.getBoundingClientRect();
+    const frame = (range.startContainer.ownerDocument?.defaultView?.frameElement as HTMLElement | null)?.getBoundingClientRect();
+    const s = stage.getBoundingClientRect();
+    const left = (frame?.left ?? 0) + r.left - s.left;
+    const top = (frame?.top ?? 0) + r.top - s.top;
+    return { x: Math.min(Math.max(left + r.width / 2, 120), s.width - 120), top, bottom: top + r.height };
+  }
+
+  function checkSelection(doc: Document, index: number) {
+    const sel = doc.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim() || fixed) {
+      selection = null;
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    selection = { index, range, ...spotOf(range) };
+  }
+
+  async function highlight(color: NoteColor, withNote = false) {
+    if (!view || !selection) return;
+    const { index, range } = selection;
+    const spot: Spot = { x: selection.x, top: selection.top, bottom: selection.bottom };
+    try {
+      const cfi = view.getCFI(index, range);
+      const quote = range.toString().replace(/\s+/g, " ").trim();
+      const chapter = location?.tocItem?.label?.trim() || null;
+      const note = await addNote(docId, file.key, { cfi, color, quote, chapter, note: null });
+      notes = sortNotes([...notes, note]);
+      view.addAnnotation({ value: cfi });
+      view.deselect();
+      selection = null;
+      if (withNote) openEditor(note, spot);
+    } catch (err) {
+      onError(String(err));
+    }
+  }
+
+  let noteBox: HTMLTextAreaElement | undefined = $state();
+
+  async function openEditor(note: Note, spot: Spot) {
+    selection = null;
+    editing = { note, text: note.note ?? "", ...spot };
+    // A click in the book leaves the focus in its iframe; bring it out to the note.
+    await tick();
+    noteBox?.focus();
+  }
+
+  async function setColor(color: NoteColor) {
+    if (!editing || !view) return;
+    const { note } = editing;
+    await updateNote(docId, file.key, note.id, color, editing.text);
+    note.color = color;
+    notes = notes.map((n) => (n.id === note.id ? { ...n, color } : n));
+    editing.note = { ...note, color };
+    view.addAnnotation({ value: note.cfi });
+  }
+
+  async function closeEditor() {
+    if (!editing) return;
+    const { note, text } = editing;
+    editing = null;
+    const clean = text.trim() || null;
+    if (clean !== (note.note ?? null)) {
+      await updateNote(docId, file.key, note.id, note.color, clean);
+      notes = notes.map((n) => (n.id === note.id ? { ...n, note: clean } : n));
+    }
+  }
+
+  async function removeNote(note: Note) {
+    editing = null;
+    await deleteNote(docId, file.key, note.id);
+    notes = notes.filter((n) => n.id !== note.id);
+    view?.deleteAnnotation({ value: note.cfi });
+  }
+
+  async function exportAll() {
+    if (!notes.length) return;
+    try {
+      const path = await exportNotes(title || file.name, notesMarkdown(title || file.name, author, notes));
+      if (path) notify(`Exported notes: ${path.split(/[\\/]/).pop()}`);
+    } catch (err) {
+      onError(String(err));
+    }
+  }
+
+  /** Notes grouped by chapter, in reading order. */
+  let noteGroups = $derived.by(() => {
+    const groups: { chapter: string; notes: Note[] }[] = [];
+    for (const n of notes) {
+      const chapter = n.chapter || "Untitled";
+      if (groups.at(-1)?.chapter !== chapter) groups.push({ chapter, notes: [] });
+      groups.at(-1)!.notes.push(n);
+    }
+    return groups;
+  });
 
   async function openExternal(href: string) {
     if (!/^(https?|mailto):/i.test(href)) return;
@@ -300,9 +465,13 @@
     } else if (ctrl && key === "0") {
       event.preventDefault();
       setBookPrefs({ size: 100 });
-    } else if (key === "Escape" && (footnote || findOpen)) {
+    } else if (key === "Escape" && (footnote || findOpen || editing || selection)) {
       event.preventDefault();
-      if (footnote) closeFootnote();
+      if (editing) closeEditor();
+      else if (selection) {
+        view.deselect();
+        selection = null;
+      } else if (footnote) closeFootnote();
       else closeFind();
     } else if (ctrl || event.altKey || (!fromBook && typing(event.target))) {
       // Ctrl shortcuts from inside the book go to the window (tabs, panes).
@@ -472,6 +641,7 @@
       <aside class="sidebar">
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "contents"} class:on={sidebarTab === "contents"} onclick={() => (sidebarTab = "contents")}>Contents</button>
+          <button role="tab" aria-selected={sidebarTab === "notes"} class:on={sidebarTab === "notes"} onclick={() => (sidebarTab = "notes")}>Notes{notes.length ? ` (${notes.length})` : ""}</button>
           <button role="tab" aria-selected={sidebarTab === "results"} class:on={sidebarTab === "results"} onclick={() => (sidebarTab = "results")}>Results{resultCount ? ` (${resultCount})` : ""}</button>
         </div>
         <div class="side-scroll" role="tabpanel">
@@ -481,6 +651,28 @@
               <Outline items={toc} onGo={goToToc} />
             {:else}
               <p class="muted empty">This book has no table of contents.</p>
+            {/if}
+          {:else if sidebarTab === "notes"}
+            {#if notes.length}
+              <div class="notes-head">
+                <button class="btn" onclick={exportAll}><Icon name="external" size={13} /> Export notes…</button>
+              </div>
+              {#each noteGroups as group, g (g)}
+                <div class="group-label">{group.chapter}</div>
+                {#each group.notes as n (n.id)}
+                  <div class="note-item" style:--note={colorHex(n.color)}>
+                    <button class="note-go" onclick={() => view?.goTo(n.cfi)}>
+                      <span class="quote">{n.quote}</span>
+                      {#if n.note}<span class="note-text">{n.note}</span>{/if}
+                    </button>
+                    <button class="icon-btn edit" aria-label="Edit" title="Edit" onclick={async () => { await view?.goTo(n.cfi); openEditor(n, { x: stage.clientWidth / 2, top: stage.clientHeight / 3, bottom: stage.clientHeight / 3 }); }}>
+                      <Icon name="pen" size={12} />
+                    </button>
+                  </div>
+                {/each}
+              {/each}
+            {:else}
+              <p class="muted empty">Select text in the book to highlight it or add a note.</p>
             {/if}
           {:else if results.length}
             {#each results as group, g (g)}
@@ -498,8 +690,45 @@
       </aside>
     {/if}
 
-    <div class="stage">
+    <div class="stage" bind:this={stage}>
       <div class="book" bind:this={host}></div>
+      {#if selection}
+        <div
+          class="selbar"
+          role="toolbar"
+          aria-label="Highlight"
+          style:left="{selection.x}px"
+          style:top="{selection.top > 56 ? selection.top - 46 : selection.bottom + 8}px"
+        >
+          {#each NOTE_COLORS as c (c.id)}
+            <button class="swatch-btn" style:--c={c.hex} aria-label="Highlight {c.label.toLowerCase()}" title="Highlight {c.label.toLowerCase()}" onclick={() => highlight(c.id)}></button>
+          {/each}
+          <button class="btn note-btn" onclick={() => highlight("yellow", true)}><Icon name="pen" size={13} /> Note</button>
+        </div>
+      {/if}
+      {#if editing}
+        <div
+          class="editor"
+          role="dialog"
+          aria-label="Highlight"
+          style:left="{editing.x}px"
+          style:top="{editing.bottom + 230 < stage.clientHeight ? editing.bottom + 8 : Math.max(8, editing.top - 238)}px"
+        >
+          <div class="editor-colors">
+            {#each NOTE_COLORS as c (c.id)}
+              <button class="swatch-btn" class:on={editing.note.color === c.id} style:--c={c.hex} aria-label={c.label} title={c.label} onclick={() => setColor(c.id)}></button>
+            {/each}
+            <div class="spacer"></div>
+            <button class="icon-btn" aria-label="Delete highlight" title="Delete highlight" onclick={() => removeNote(editing!.note)}><Icon name="x" size={14} /></button>
+          </div>
+          <blockquote style:--note={colorHex(editing.note.color)}>{editing.note.quote}</blockquote>
+          <textarea class="field" bind:this={noteBox} bind:value={editing.text} placeholder="Add a note" rows="4"
+            onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) closeEditor(); }}></textarea>
+          <div class="editor-actions">
+            <button class="btn primary" onclick={closeEditor}>Done</button>
+          </div>
+        </div>
+      {/if}
       {#if loading && !failed}
         <div class="overlay muted" role="status">Opening {file.name}…</div>
       {/if}
@@ -810,6 +1039,138 @@
     justify-content: center;
     gap: 8px;
     pointer-events: none;
+  }
+
+  .selbar,
+  .editor {
+    position: absolute;
+    z-index: 12;
+    translate: -50% 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  }
+
+  .selbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .swatch-btn {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+  }
+
+  .swatch-btn:hover,
+  .swatch-btn.on {
+    border-color: var(--fg);
+  }
+
+  .note-btn {
+    height: 26px;
+    margin-left: 4px;
+  }
+
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(340px, calc(100% - 24px));
+    padding: 10px;
+  }
+
+  .editor-colors {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .editor blockquote {
+    max-height: 80px;
+    margin: 0;
+    padding: 2px 0 2px 10px;
+    overflow: auto;
+    border-left: 3px solid var(--note);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .editor textarea {
+    height: auto;
+    padding: 6px 8px;
+    resize: vertical;
+    font: inherit;
+  }
+
+  .editor-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .notes-head {
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 4px 0;
+  }
+
+  .note-item {
+    position: relative;
+    display: flex;
+    margin: 2px 0;
+    border-left: 3px solid var(--note);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+
+  .note-item:hover {
+    background: var(--hover);
+  }
+
+  .note-go {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    background: none;
+    text-align: left;
+    font-size: 12px;
+  }
+
+  .quote {
+    display: -webkit-box;
+    overflow: hidden;
+    line-height: 1.4;
+    line-clamp: 4;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+  }
+
+  .note-text {
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  .edit {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 4px;
+    opacity: 0;
+  }
+
+  .note-item:hover .edit,
+  .edit:focus-visible {
+    opacity: 1;
   }
 
   .footnote:not(.shown) {

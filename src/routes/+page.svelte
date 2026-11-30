@@ -10,7 +10,8 @@
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
   import {
     activeTab,
-    closeTab,
+    requestCloseTab,
+    settleAll,
     cycleTab,
     focusPane,
     focusedPane,
@@ -29,6 +30,7 @@
   import AppSettings from "#lib/components/AppSettings.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import Workspace from "#lib/workspace/Workspace.svelte";
+  import { notices } from "#lib/notices.svelte.ts";
 
   let version = $state("");
   let showSettings = $state(false);
@@ -144,6 +146,16 @@
           }
         }),
       );
+      // Closing the window asks about unsaved annotations first.
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      unlisten.push(
+        await win.onCloseRequested(async (event) => {
+          if (!layout.panes.some((p) => p.tabs.some((t) => t.modified))) return;
+          event.preventDefault();
+          if (await settleAll()) await win.destroy();
+        }),
+      );
       // Files opened while Expedite runs: Windows starts a second Expedite, which hands them over.
       unlisten.push(await listen("files-waiting", async () => take(await takeWaitingFiles())));
     }
@@ -187,7 +199,7 @@
     } else if (key === "w" || key === "f4") {
       handled();
       const tab = activeTab();
-      if (tab) closeTab(tab.id);
+      if (tab) requestCloseTab(tab.id);
     } else if (key === "tab") {
       handled();
       cycleTab(event.shiftKey ? -1 : 1);
@@ -242,6 +254,10 @@
         <span>{error}</span>
         <button class="icon-btn" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="x" size={12} /></button>
       </div>
+    {/if}
+
+    {#if notices.current}
+      <div class="notice" role="status"><Icon name="check" size={14} /> {notices.current}</div>
     {/if}
 
     {#if showTimings}
@@ -304,6 +320,25 @@
     color: var(--danger);
     box-shadow: var(--shadow);
     white-space: pre-line;
+  }
+
+  .notice {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 32px);
+    padding: 7px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    color: var(--fg);
+    pointer-events: none;
   }
 
   .timings {

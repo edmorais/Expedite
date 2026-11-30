@@ -4,7 +4,8 @@
   // hidden a long time. Tabs never shown yet load when first shown.
   import Icon from "#lib/components/Icon.svelte";
   import type { DocFile } from "#lib/documents.ts";
-  import { closeTab, findTab, layout, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { closeTab, findTab, layout, registerSaver, setModified, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { notify } from "#lib/notices.svelte.ts";
   import { needsCover, saveCover, setDocumentInfo } from "#lib/history.svelte.ts";
   import type { LoadedInfo } from "./loaded.ts";
   import TabStrip from "./TabStrip.svelte";
@@ -75,6 +76,8 @@
                 onPosition={(p) => setPosition(tab.id, p)}
                 onModified={(m) => setModified(tab.id, m)}
                 onLoaded={(info) => loaded(tab.id, info)}
+                onSaver={(saver) => registerSaver(tab.id, saver)}
+                onNotice={notify}
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
               />
@@ -90,6 +93,7 @@
                 {onError}
                 onFirstPage={(ms) => onFirstPage(tab.file!, ms)}
                 onFocus={() => (layout.focus = pane.id)}
+                docId={tab.docId}
                 onLoaded={(info) => loaded(tab.id, info)}
               />
             {/await}

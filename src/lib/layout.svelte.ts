@@ -402,3 +402,50 @@ export function scheduleSave() {
 export async function loadSession(): Promise<unknown> {
   return inTauri ? invoke("load_session") : null;
 }
+
+// Unsaved changes
+
+/** What a view with unsaved changes offers, so closing can save them first. */
+export interface Saver {
+  /** Saves; false when it did not (cancelled or failed). */
+  save(): Promise<boolean>;
+}
+
+const savers = new Map<string, Saver>();
+
+/** A view offers to save its tab's changes. Returns the function that withdraws the offer. */
+export function registerSaver(tabId: string, saver: Saver): () => void {
+  savers.set(tabId, saver);
+  return () => {
+    if (savers.get(tabId) === saver) savers.delete(tabId);
+  };
+}
+
+/** Asks about a tab's unsaved changes, saving them if asked to. False means stop. */
+async function settle(tab: Tab): Promise<boolean> {
+  if (!tab.modified) return true;
+  const pane = layout.panes.find((p) => p.tabs.includes(tab));
+  if (pane) activate(pane.id, tab.id);
+  const { askSave } = await import("./dialogs");
+  const answer = await askSave(tab.name);
+  if (answer === "cancel") return false;
+  if (answer === "no") return true;
+  return (await savers.get(tab.id)?.save()) ?? false;
+}
+
+/** Closes a tab, asking first when it has unsaved changes. */
+export async function requestCloseTab(tabId: string): Promise<boolean> {
+  const tab = findTab(tabId);
+  if (!tab) return true;
+  if (!(await settle(tab))) return false;
+  closeTab(tabId);
+  return true;
+}
+
+/** Before Expedite closes: asks about each tab with unsaved changes. False means stay open. */
+export async function settleAll(): Promise<boolean> {
+  for (const tab of layout.panes.flatMap((p) => p.tabs)) {
+    if (!(await settle(tab))) return false;
+  }
+  return true;
+}

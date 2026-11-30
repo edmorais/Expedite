@@ -14,6 +14,8 @@ export const KINDS: Kind[] = ["pdf", "epub", "mobi", "azw3", "fb2", "fbz", "cbz"
 export interface DocFile {
   /** Unique while Expedite runs. */
   key: string;
+  /** The backend's id for the file, for reading and saving it; none in the development browser. */
+  fileId?: number;
   name: string;
   /** Full path on disk; empty in the development browser. */
   path: string;
@@ -45,6 +47,7 @@ function fromBackend(file: OpenedFile): DocFile {
   const url = convertFileSrc(String(file.id), "expedite");
   return {
     key: `f${file.id}`,
+    fileId: file.id,
     name: file.name,
     path: file.path,
     kind: file.kind,

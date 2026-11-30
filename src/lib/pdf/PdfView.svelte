@@ -1,7 +1,7 @@
 <script lang="ts">
   // One PDF, read with PDF.js's PDFViewer component and Expedite's own toolbar, sidebar and
   // find bar. PDF.js draws only the pages in view; the file loads by range (see pdfjs.ts).
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { DocFile } from "#lib/documents.ts";
   import Icon, { type IconName } from "#lib/components/Icon.svelte";
   import { loadPdfjs, openPdf, type PDFDocumentProxy, type Pdfjs } from "./pdfjs";
@@ -10,6 +10,11 @@
   import type { Position } from "#lib/layout.svelte.ts";
   import { COVER_WIDTH, canvasToJpeg } from "#lib/covers.ts";
   import type { LoadedInfo } from "#lib/workspace/loaded.ts";
+  import type { Saver } from "#lib/layout.svelte.ts";
+  import { ask } from "#lib/dialogs.ts";
+  import { inTauri } from "#lib/api.ts";
+  import { invoke } from "@tauri-apps/api/core";
+  import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
 
   let {
     file,
@@ -21,8 +26,14 @@
     onFirstPage,
     onModified,
     onLoaded,
+    onSaver,
+    onNotice,
   }: {
     file: DocFile;
+    /** Offers this view's Save, so closing the tab can save first. Returns the withdrawal. */
+    onSaver?: (saver: Saver) => () => void;
+    /** A short message for the user, such as "Saved". */
+    onNotice?: (message: string) => void;
     /** Called once the document is open, with its title and author and a way to make a cover. */
     onLoaded?: (info: LoadedInfo) => void;
     /** Shown on screen. Hidden views stop drawing and, after a while, drop their pages. */
@@ -69,7 +80,7 @@
   let editorMode = $state(0);
 
   let sidebarOpen = $state(false);
-  let sidebarTab: "pages" | "outline" = $state("pages");
+  let sidebarTab: "pages" | "outline" | "notes" = $state("pages");
   let outline: OutlineNode[] = $state([]);
 
   let findOpen = $state(false);
@@ -83,6 +94,13 @@
   let password = $state("");
 
   let menu: "layout" | null = $state(null);
+
+  let modified = $state(false);
+  let saving = $state(false);
+  /** Where the reader stands; a reopened document goes back there. */
+  let here: Position | undefined = untrack(() => initial);
+  let annotations: PdfAnnotation[] | null = $state(null);
+  let annotationsLoading = $state(false);
 
   const zoomPresets = [
     { value: "auto", label: "Automatic" },
@@ -114,22 +132,9 @@
       links.setViewer(viewer);
       listen(started);
 
-      task = await openPdf(file);
-      task.onPassword = (submit: (pw: string) => void, reason: number) => {
-        password = "";
-        passwordPrompt = { retry: reason === pdfjs!.lib.PasswordResponses.INCORRECT_PASSWORD, submit };
-      };
-      const opened = await task.promise;
-      if (destroyed) return;
-      doc = opened;
-      passwordPrompt = null;
-      pageCount = opened.numPages;
-      viewer.setDocument(opened);
-      links.setDocument(opened);
-      const storage = opened.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void };
-      storage.onSetModified = () => onModified?.(true);
-      storage.onResetModified = () => onModified?.(false);
-      opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
+      const opened = await openDocument();
+      if (!opened) return;
+      withdrawSaver = onSaver?.({ save: () => save() });
       opened.getMetadata().then(({ info }) => {
         const meta = info as { Title?: string; Author?: string };
         onLoaded?.({ title: meta.Title, author: meta.Author, cover: () => drawCover(opened) });
@@ -141,6 +146,144 @@
       onError(`${file.name}: ${failed}`);
     }
   });
+
+  let withdrawSaver: (() => void) | undefined;
+
+  /** Opens (or reopens) the file in the viewer. */
+  async function openDocument(): Promise<PDFDocumentProxy | null> {
+    const previous = task;
+    task = await openPdf(file);
+    task.onPassword = (submit: (pw: string) => void, reason: number) => {
+      password = "";
+      passwordPrompt = { retry: reason === pdfjs!.lib.PasswordResponses.INCORRECT_PASSWORD, submit };
+    };
+    const opened = await task.promise;
+    if (destroyed) return null;
+    doc = opened;
+    passwordPrompt = null;
+    pageCount = opened.numPages;
+    viewer!.setDocument(opened);
+    links!.setDocument(opened);
+    previous?.destroy();
+    const storage = opened.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void };
+    storage.onSetModified = () => {
+      modified = true;
+      onModified?.(true);
+    };
+    storage.onResetModified = () => {
+      modified = false;
+      onModified?.(false);
+    };
+    modified = false;
+    onModified?.(false);
+    annotations = null;
+    opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
+    return opened;
+  }
+
+  // Saving
+
+  /** Saves the annotations into the file. True when saved. */
+  async function save(): Promise<boolean> {
+    if (!doc || saving) return false;
+    if (!inTauri || file.fileId === undefined) {
+      onError("Saving needs the Expedite app.");
+      return false;
+    }
+    saving = true;
+    try {
+      const bytes = await doc.saveDocument();
+      const send = (force: boolean) =>
+        invoke<{ saved: boolean; changedOnDisk: boolean; size: number; modified: number }>("save_pdf", bytes, {
+          headers: { "x-file": String(file.fileId), "x-expected-modified": String(file.modified), "x-force": force ? "1" : "0" },
+        });
+      let outcome = await send(false);
+      if (outcome.changedOnDisk) {
+        const replace = await ask(
+          `${file.name} changed on disk since Expedite opened it. Replace it with your annotated version?`,
+          "Replace",
+        );
+        if (!replace) return false;
+        outcome = await send(true);
+      }
+      if (!outcome.saved) return false;
+      file.size = outcome.size;
+      file.modified = outcome.modified;
+      // Reopen the saved file where the reader is, so later changes build on it.
+      await openDocument();
+      onNotice?.(`Saved ${file.name}`);
+      return true;
+    } catch (err) {
+      onError(String(err));
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Saves the annotated PDF as a new file. */
+  async function saveCopy() {
+    if (!doc || saving) return;
+    if (!inTauri || file.fileId === undefined) {
+      onError("Saving needs the Expedite app.");
+      return;
+    }
+    saving = true;
+    try {
+      const bytes = await doc.saveDocument();
+      const path = await invoke<string | null>("save_pdf_copy", bytes, { headers: { "x-file": String(file.fileId) } });
+      if (path) onNotice?.(`Saved a copy: ${path.split(/[\\/]/).pop()}`);
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      saving = false;
+    }
+  }
+
+  // The annotations in the file, for the sidebar. Read when the list is first shown.
+
+  const LISTED = new Set([
+    "Highlight", "Underline", "StrikeOut", "Squiggly", "Text", "FreeText", "Ink", "Stamp",
+    "Square", "Circle", "Line", "Polygon", "PolyLine", "Caret", "FileAttachment",
+  ]);
+
+  async function loadAnnotations() {
+    const pdf = doc;
+    if (!pdf || annotationsLoading) return;
+    annotationsLoading = true;
+    const found: PdfAnnotation[] = [];
+    try {
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const pageProxy = await pdf.getPage(n);
+        const list = (await pageProxy.getAnnotations({ intent: "display" })) as {
+          id: string;
+          subtype: string;
+          rect: number[];
+          contentsObj?: { str?: string };
+          textContent?: string[];
+          overlaidText?: string;
+          titleObj?: { str?: string };
+        }[];
+        for (const a of list) {
+          if (!LISTED.has(a.subtype)) continue;
+          const text = (a.textContent?.join(" ") || a.overlaidText || a.contentsObj?.str || "").trim();
+          found.push({ id: a.id, page: n, subtype: a.subtype, rect: a.rect, text, author: a.titleObj?.str ?? "" });
+        }
+        if (doc !== pdf) return;
+      }
+      annotations = found;
+    } finally {
+      annotationsLoading = false;
+    }
+  }
+
+  $effect(() => {
+    if (sidebarOpen && sidebarTab === "notes" && annotations === null && doc) loadAnnotations();
+  });
+
+  function goToAnnotation(a: PdfAnnotation) {
+    viewer?.scrollPageIntoView({ pageNumber: a.page, destArray: [null, { name: "XYZ" }, a.rect[0] - 20, a.rect[3] + 20, null] });
+  }
 
   /** The first page, small, as a JPEG. */
   async function drawCover(pdf: PDFDocumentProxy): Promise<Blob | null> {
@@ -166,6 +309,7 @@
     let first = true;
     bus.on("pagesinit", () => {
       const v = viewer!;
+      const initial = here;
       if (initial) {
         if (initial.scrollMode !== undefined) v.scrollMode = initial.scrollMode;
         if (initial.spreadMode !== undefined) v.spreadMode = initial.spreadMode;
@@ -186,7 +330,7 @@
       "updateviewarea",
       ({ location }: { location?: { pageNumber: number; scale: string | number; top: number; left: number; rotation: number } }) => {
         if (!location || loading) return;
-        onPosition?.({
+        here = {
           page: location.pageNumber,
           fraction: pageCount > 1 ? (location.pageNumber - 1) / (pageCount - 1) : 1,
           scale: scalePreset && scalePreset !== "custom" && isNaN(Number(scalePreset)) ? scalePreset : location.scale,
@@ -195,7 +339,8 @@
           rotation: location.rotation,
           scrollMode: viewer!.scrollMode,
           spreadMode: viewer!.spreadMode,
-        });
+        };
+        onPosition?.(here);
       },
     );
     bus.on("pagerendered", () => {
@@ -277,6 +422,7 @@
 
   onDestroy(() => {
     destroyed = true;
+    withdrawSaver?.();
     if (viewer) viewer.setDocument(null as unknown as PDFDocumentProxy);
     task?.destroy();
   });
@@ -401,7 +547,11 @@
   function onkeydown(event: KeyboardEvent) {
     if (!viewer || !active || !visible || event.defaultPrevented) return;
     const ctrl = event.ctrlKey || event.metaKey;
-    if (ctrl && event.key.toLowerCase() === "f") {
+    if (ctrl && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      if (event.shiftKey) saveCopy();
+      else if (modified) save();
+    } else if (ctrl && event.key.toLowerCase() === "f") {
       event.preventDefault();
       openFind();
     } else if (event.key === "F3" || (ctrl && event.key.toLowerCase() === "g")) {
@@ -544,6 +694,15 @@
       {/each}
     </div>
 
+    <div class="group save-group">
+      <button class="icon-btn" aria-label="Save" title={modified ? "Save annotations into the file (Ctrl+S)" : "No unsaved changes"} disabled={!modified || saving} onclick={() => save()}>
+        <Icon name="save" />
+      </button>
+      <button class="icon-btn" aria-label="Save a copy" title="Save a copy… (Ctrl+Shift+S)" disabled={saving || !doc} onclick={saveCopy}>
+        <Icon name="copy" />
+      </button>
+    </div>
+
     <div class="spacer"></div>
 
     <button class="icon-btn" class:on={findOpen} aria-label="Find" title="Find (Ctrl+F)" onclick={() => (findOpen ? closeFind() : openFind())}>
@@ -592,10 +751,13 @@
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "pages"} class:on={sidebarTab === "pages"} onclick={() => (sidebarTab = "pages")}>Pages</button>
           <button role="tab" aria-selected={sidebarTab === "outline"} class:on={sidebarTab === "outline"} onclick={() => (sidebarTab = "outline")}>Outline</button>
+          <button role="tab" aria-selected={sidebarTab === "notes"} class:on={sidebarTab === "notes"} onclick={() => (sidebarTab = "notes")}>Notes</button>
         </div>
         <div class="side-scroll" role="tabpanel">
           {#if sidebarTab === "pages" && doc}
             <Thumbnails {doc} current={page} {rotation} onGo={goTo} />
+          {:else if sidebarTab === "notes"}
+            <AnnotationList items={annotations} loading={annotationsLoading} {modified} onGo={goToAnnotation} />
           {:else if sidebarTab === "outline"}
             {#if outline.length}
               <Outline items={outline} onGo={goToOutline} />
@@ -655,6 +817,7 @@
 
   @container (max-width: 420px) {
     .count,
+    .save-group,
     .layout-group {
       display: none !important;
     }

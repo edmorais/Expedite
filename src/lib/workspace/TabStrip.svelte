@@ -2,7 +2,7 @@
   // A pane's tabs. Click to show a tab, middle-click or × to close it, drag to move it (within
   // the strip, to another pane, or to a pane's edge to split). Ctrl while dropping copies it.
   import Icon from "#lib/components/Icon.svelte";
-  import { MAX_PANES, activate, closeTab, layout, newTab, split, type Pane } from "#lib/layout.svelte.ts";
+  import { MAX_PANES, activate, layout, newTab, requestCloseTab, split, type Pane } from "#lib/layout.svelte.ts";
   import { drag, pressTab } from "./drag.svelte";
 
   let { pane, focused }: { pane: Pane; focused: boolean } = $props();
@@ -39,7 +39,7 @@
         onauxclick={(e) => {
           if (e.button === 1) {
             e.preventDefault();
-            closeTab(tab.id);
+            requestCloseTab(tab.id);
           }
         }}
         onkeydown={(e) => {
@@ -51,7 +51,7 @@
         </span>
         <span class="name">{tab.name}</span>
         {#if tab.modified}<span class="dot" title="Unsaved changes" aria-label="Unsaved changes"></span>{/if}
-        <button class="close" aria-label="Close {tab.name}" title="Close (Ctrl+W)" onclick={() => closeTab(tab.id)}>
+        <button class="close" aria-label="Close {tab.name}" title="Close (Ctrl+W)" onclick={() => requestCloseTab(tab.id)}>
           <Icon name="x" size={11} />
         </button>
       </div>

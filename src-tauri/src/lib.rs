@@ -88,6 +88,14 @@ pub fn run() {
             commands::clear_history,
             commands::locate_document,
             commands::ask,
+            commands::ask3,
+            commands::save_pdf,
+            commands::save_pdf_copy,
+            commands::list_notes,
+            commands::add_note,
+            commands::update_note,
+            commands::delete_note,
+            commands::export_notes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Expedite");

@@ -1,0 +1,153 @@
+// Drives a test copy of the release app through the Chrome DevTools Protocol (WebView2's
+// remote debugging, on a local port), to check annotating and saving end to end:
+//   1. highlight text in a PDF, save with Ctrl+S, and check the file on disk;
+//   2. highlight text in an EPUB and check the note is kept in the database.
+//
+// Needs a release build (npm run tauri build) and the test files (make-test-pdf.mjs and
+// make-test-books.mjs). It runs its own copy of Expedite with its own data folder, so it does not
+// touch your files or settings. Python reads the database at the end.
+//
+// Usage: node scripts/e2e-annotations.mjs
+import { spawn, execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
+const work = join(tmpdir(), "expedite-e2e");
+rmSync(work, { recursive: true, force: true });
+mkdirSync(work, { recursive: true });
+const pdf = join(work, "annotate-me.pdf");
+const epub = join(work, "book.epub");
+copyFileSync(join(repo, "test-files", "sample.pdf"), pdf);
+copyFileSync(join(repo, "test-files", "book.epub"), epub);
+const before = readFileSync(pdf).length;
+
+const PORT = 9333;
+const app = spawn(join(repo, "src-tauri", "target", "release", "expedite.exe"), [pdf, epub], {
+  env: { ...process.env, EXPEDITE_DATA_DIR: join(work, "data"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+  stdio: "ignore",
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let ws;
+let nextId = 0;
+const waiting = new Map();
+function send(method, params = {}) {
+  const id = ++nextId;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+}
+async function evaluate(expression) {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+  return r.result.value;
+}
+async function mouse(type, x, y, buttons = 1) {
+  await send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+}
+async function click(x, y) {
+  await mouse("mouseMoved", x, y, 0);
+  await mouse("mousePressed", x, y);
+  await mouse("mouseReleased", x, y, 0);
+}
+async function drag(x1, y1, x2, y2) {
+  await mouse("mouseMoved", x1, y1, 0);
+  await mouse("mousePressed", x1, y1);
+  for (let i = 1; i <= 10; i++) await mouse("mouseMoved", x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10);
+  await mouse("mouseReleased", x2, y2, 0);
+}
+async function key(keyName, code, vk, modifiers = 0) {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: keyName, code, windowsVirtualKeyCode: vk, modifiers });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: vk, modifiers });
+}
+const rectOf = (selector) =>
+  evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.offsetParent && getComputedStyle(e.closest('.view') ?? document.body).visibility !== 'hidden'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+
+const results = [];
+try {
+  let target;
+  for (let i = 0; i < 40 && !target; i++) {
+    await sleep(500);
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      target = list.find((t) => t.type === "page");
+    } catch {}
+  }
+  if (!target) throw new Error("No debuggable page");
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && waiting.has(msg.id)) {
+      waiting.get(msg.id)[msg.error ? "reject" : "resolve"](msg.error ? new Error(msg.error.message) : msg.result);
+      waiting.delete(msg.id);
+    }
+  };
+  await new Promise((r) => (ws.onopen = r));
+  await sleep(2500);
+
+  // 1. The PDF: show its tab, pick the highlight tool, drag across the first line of text.
+  const tabs = await evaluate(`[...document.querySelectorAll('[data-tab] .name')].map(n => n.textContent)`);
+  results.push(`tabs: ${tabs.join(", ")}`);
+  const pdfTab = await rectOf(`[data-tab][title$="annotate-me.pdf"]`);
+  await click(pdfTab.x + 20, pdfTab.y + 10);
+  await sleep(1500);
+  const tool = await rectOf(`button[aria-label="Highlight"]`);
+  await click(tool.x + tool.w / 2, tool.y + tool.h / 2);
+  await sleep(400);
+  const line = await rectOf(`.textLayer span`);
+  results.push(`text span found: ${!!line}`);
+  await drag(line.x + 2, line.y + line.h / 2, line.x + Math.min(line.w, 300), line.y + line.h / 2);
+  await sleep(800);
+  results.push(`Save enabled after highlighting: ${await evaluate(`![...document.querySelectorAll('button[aria-label="Save"]')].find(b => b.offsetParent)?.disabled`)}`);
+  results.push(`tab shows unsaved dot: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
+  // Ctrl+S, with the focus in the page.
+  await click(tool.x - 200, tool.y + 300);
+  await key("s", "KeyS", 83, 2);
+  await sleep(2500);
+  results.push(`notice: ${await evaluate(`document.querySelector('.notice')?.textContent?.trim() ?? '(none)'`)}`);
+  results.push(`unsaved dot after saving: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
+  const saved = readFileSync(pdf);
+  results.push(`PDF on disk: ${before} -> ${saved.length} bytes; has a Highlight annotation: ${saved.includes("/Highlight")}`);
+  // The Notes tab lists it, read back from the saved file.
+  const sideBtn = await rectOf(`button[aria-label="Sidebar"]`);
+  await click(sideBtn.x + 10, sideBtn.y + 10);
+  await sleep(400);
+  const notesTab = await evaluate(`(() => { const b = [...document.querySelectorAll('[role=tab]')].find(b => b.textContent.trim() === 'Notes' && b.offsetParent); const r = b.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+  await click(notesTab.x + 10, notesTab.y + 8);
+  await sleep(1500);
+  results.push(`Notes list: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .head')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`)}`);
+
+  // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
+  const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
+  await click(epubTab.x + 20, epubTab.y + 10);
+  await sleep(2500);
+  const book = await rectOf(`.view:not(.hidden) .book`);
+  let blue = null;
+  for (const dy of [0.2, 0.3, 0.4, 0.5]) {
+    const y = book.y + book.h * dy;
+    await drag(book.x + book.w * 0.12, y, book.x + book.w * 0.42, y);
+    await sleep(700);
+    blue = await rectOf(`.selbar button[aria-label="Highlight blue"]`);
+    if (blue) break;
+  }
+  results.push(`selection bar shown: ${!!blue}`);
+  if (blue) await click(blue.x + blue.w / 2, blue.y + blue.h / 2);
+  await sleep(1200);
+} catch (err) {
+  results.push(`ERROR: ${err.message}`);
+} finally {
+  app.kill();
+  await sleep(1000);
+}
+
+const db = join(work, "data", "expedite.db");
+try {
+  const notes = execFileSync("python", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('select color, quote from book_annotations').fetchall())", db]).toString().trim();
+  results.push(`book notes in the database: ${notes}`);
+} catch (err) {
+  results.push(`could not read the database: ${err.message}`);
+}
+console.log(results.join("\n"));
+rmSync(work, { recursive: true, force: true });
