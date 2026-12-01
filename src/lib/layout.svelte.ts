@@ -15,8 +15,11 @@ export interface Position {
   cfi?: string;
   /** 0..1, through the whole book. */
   fraction?: number;
-  /** "auto", "page-fit", "page-width", "page-actual", or a zoom factor. */
+  /** A fitted zoom: "auto", "page-fit", "page-width" or "page-actual". Before 1.1 it could also
+   *  be a zoom in percent (see `zoom`). */
   scale?: string | number;
+  /** Any other zoom, as a factor (1 is 100%). */
+  zoom?: number;
   left?: number;
   top?: number;
   rotation?: number;
@@ -366,6 +369,8 @@ interface SavedLayout {
   version: 1;
   focus: number;
   panes: { size: number; active: number; tabs: SavedTab[] }[];
+  /** Synced scrolling, if on: how, and where each pane's shown tab stood when linked. */
+  sync?: { mode: SyncMode; anchors: (Position | null)[] };
 }
 
 function snapshot(): SavedLayout {
@@ -383,6 +388,15 @@ function snapshot(): SavedLayout {
         panels: t.panels ? { ...t.panels } : undefined,
       })),
     })),
+    sync: sync.on
+      ? {
+          mode: sync.mode,
+          anchors: layout.panes.map((p) => {
+            const at = p.active ? anchors.get(p.active) : undefined;
+            return at ? { ...at } : null;
+          }),
+        }
+      : undefined,
   };
 }
 
@@ -426,6 +440,15 @@ export async function restore(saved: unknown): Promise<void> {
     const t = activeTab(p);
     if (t) t.loaded = true;
   }
+  if (s.sync && panes.length > 1 && (s.sync.mode === "page" || s.sync.mode === "position")) {
+    anchors.clear();
+    panes.forEach((p, i) => {
+      const at = s.sync!.anchors?.[i];
+      if (at && p.active) anchors.set(p.active, { ...at });
+    });
+    sync.mode = s.sync.mode;
+    sync.on = true;
+  }
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -440,6 +463,18 @@ export function scheduleSave() {
     lastSaved = json;
     if (inTauri) invoke("save_session", { layout: JSON.parse(json) }).catch((err) => console.error(err));
   }, 600);
+}
+
+/** Saves the layout, and where the window is, now (before Expedite closes). */
+export async function flushSave() {
+  clearTimeout(saveTimer);
+  const json = JSON.stringify(snapshot());
+  lastSaved = json;
+  if (!inTauri) return;
+  await Promise.all([
+    invoke("save_session", { layout: JSON.parse(json) }).catch((err) => console.error(err)),
+    invoke("save_window_state").catch((err) => console.error(err)),
+  ]);
 }
 
 export async function loadSession(): Promise<unknown> {
@@ -599,4 +634,28 @@ export function togglePresentation() {
 
 export function stopPresentation() {
   presentation.tabId = null;
+}
+
+/** Closes every other tab in the tab's pane, asking first about unsaved changes. */
+export async function closeOtherTabs(tabId: string) {
+  const pane = paneOf(tabId);
+  if (!pane) return;
+  for (const t of pane.tabs.filter((t) => t.id !== tabId)) {
+    if (!(await requestCloseTab(t.id))) return;
+  }
+}
+
+/** Closes the tabs to the right of a tab, in its pane. */
+export async function closeTabsToRight(tabId: string) {
+  const pane = paneOf(tabId);
+  if (!pane) return;
+  const i = pane.tabs.findIndex((t) => t.id === tabId);
+  for (const t of pane.tabs.slice(i + 1)) {
+    if (!(await requestCloseTab(t.id))) return;
+  }
+}
+
+/** Whether a tab was closed that can be opened again. */
+export function canReopenClosed(): boolean {
+  return closed.length > 0;
 }

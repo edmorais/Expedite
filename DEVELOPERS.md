@@ -62,7 +62,7 @@ node scripts/make-test-books.mjs
 
 Then open http://localhost:1420/?open=C:/path/to/Expedite/test-files/sample.pdf. Repeat `?open=` to open several files. The second PDF is 500 MB of unused padding around 400 pages, for checking that large files open as fast as small ones.
 
-To try a build without touching your own settings and history, set `EXPEDITE_DATA_DIR` to an empty folder before starting Expedite:
+To try a build without touching your own settings, history and window placement, set `EXPEDITE_DATA_DIR` to an empty folder before starting Expedite:
 
 ```powershell
 $env:EXPEDITE_DATA_DIR = "$env:TEMP\expedite-test"; npm run tauri dev

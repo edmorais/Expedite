@@ -948,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "expedite"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rfd",
  "rusqlite",
@@ -960,7 +960,6 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
- "tauri-plugin-window-state",
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -4006,21 +4005,6 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "zip",
-]
-
-[[package]]
-name = "tauri-plugin-window-state"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d6815cab7b212f9cfe16a9d79d8d22f9e14159e4a9460f7dec1467167a008e3"
-dependencies = [
- "bitflags",
- "log",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "thiserror 2.0.21",
 ]
 
 [[package]]

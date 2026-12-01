@@ -46,18 +46,24 @@ export async function recordOpened(paths: string[], touch: boolean): Promise<Map
 }
 
 // Positions are saved a moment after the reader stops moving.
-const pending = new Map<number, ReturnType<typeof setTimeout>>();
+const pending = new Map<number, { timer: ReturnType<typeof setTimeout>; position: Position }>();
+
+function writePosition(id: number, position: Position) {
+  pending.delete(id);
+  return invoke("save_position", { id, position, progress: position.fraction ?? null }).catch(() => {});
+}
 
 export function savePosition(id: number, position: Position) {
   if (!inTauri) return;
-  clearTimeout(pending.get(id));
-  pending.set(
-    id,
-    setTimeout(() => {
-      pending.delete(id);
-      invoke("save_position", { id, position, progress: position.fraction ?? null }).catch(() => {});
-    }, 800),
-  );
+  clearTimeout(pending.get(id)?.timer);
+  pending.set(id, { timer: setTimeout(() => writePosition(id, position), 800), position });
+}
+
+/** Saves the positions still waiting, now (before Expedite closes). */
+export async function flushPositions() {
+  const waiting = [...pending.entries()];
+  for (const [, { timer }] of waiting) clearTimeout(timer);
+  await Promise.all(waiting.map(([id, { position }]) => writePosition(id, position)));
 }
 
 export async function setDocumentInfo(id: number, title?: string | null, author?: string | null) {

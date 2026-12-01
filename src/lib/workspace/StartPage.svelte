@@ -5,6 +5,9 @@
   import Icon from "#lib/components/Icon.svelte";
   import Mark from "#lib/components/Mark.svelte";
   import { inTauri } from "#lib/api.ts";
+  import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
+  import { showInFolder } from "#lib/documents.ts";
+  import { notify } from "#lib/notices.svelte.ts";
   import {
     clearHistory,
     coverUrl,
@@ -20,8 +23,37 @@
   let {
     onOpen,
     onOpenPath,
+    onOpenPathBeside,
     visible = true,
-  }: { onOpen: () => void; onOpenPath: (path: string) => void; visible?: boolean } = $props();
+  }: {
+    onOpen: () => void;
+    onOpenPath: (path: string) => void;
+    /** Opens a file in a new pane beside this one; missing when there is no room for one. */
+    onOpenPathBeside?: (path: string) => void;
+    visible?: boolean;
+  } = $props();
+
+  function cardMenu(event: MouseEvent, r: Recent) {
+    event.preventDefault();
+    if (!r.exists) {
+      openContextMenu(event.clientX, event.clientY, [
+        { label: "Locate…", onSelect: () => locate(r.id) },
+        { label: "Remove from recent files", onSelect: () => forget(r.id) },
+      ]);
+      return;
+    }
+    openContextMenu(event.clientX, event.clientY, [
+      { label: "Open", onSelect: () => onOpenPath(r.path) },
+      ...(onOpenPathBeside ? [{ label: "Open in a new pane", onSelect: () => onOpenPathBeside!(r.path) }] : []),
+      "separator",
+      { label: r.pinned ? "Unpin" : "Pin to the top", onSelect: () => setPinned(r.id, !r.pinned) },
+      "separator",
+      { label: "Show in folder", onSelect: () => showInFolder(r.path).catch((err) => notify(String(err))) },
+      { label: "Copy path", onSelect: () => copyText(r.path).then(() => notify("Copied the file's path")) },
+      "separator",
+      { label: "Remove from recent files", onSelect: () => forget(r.id) },
+    ]);
+  }
 
   let query = $state("");
   let now = $state(Date.now());
@@ -52,7 +84,7 @@
 </script>
 
 {#snippet card(r: Recent)}
-  <div class="card" class:missing={!r.exists} title={r.path}>
+  <div class="card" class:missing={!r.exists} title={r.path} role="listitem" oncontextmenu={(e) => cardMenu(e, r)}>
     <button class="open" onclick={() => r.exists && onOpenPath(r.path)} disabled={!r.exists} aria-label="Open {label(r)}">
       <span class="cover">
         {#if r.cover && r.exists}

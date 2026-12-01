@@ -16,6 +16,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
   import { printPdf } from "./print.ts";
+  import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
+  import { showInFolder } from "#lib/documents.ts";
   import { pdfPageColors, pdfPageMode } from "#lib/pages.svelte.ts";
   import { theme } from "#lib/theme.svelte.ts";
   import { notify } from "#lib/notices.svelte.ts";
@@ -176,6 +178,45 @@
   });
 
   let withdrawSaver: (() => void) | undefined;
+  let editorManager: { highlightSelection(how?: string): void } | null = null;
+
+  // The right-click menu on the pages.
+  function pageMenu(event: MouseEvent) {
+    if (!viewer || !doc) return;
+    event.preventDefault();
+    const selection = document.getSelection();
+    const selected = selection && !selection.isCollapsed && container.contains(selection.anchorNode) ? selection.toString().trim() : "";
+    const short = selected.length > 32 ? selected.slice(0, 30).trimEnd() + "…" : selected;
+    openContextMenu(event.clientX, event.clientY, [
+      ...(selected
+        ? [
+            { label: "Copy", shortcut: "Ctrl+C", onSelect: () => copyText(selected) },
+            { label: "Highlight", disabled: !editorManager, onSelect: () => editorManager?.highlightSelection("context_menu") },
+            {
+              label: `Find “${short}”`,
+              onSelect: async () => {
+                query = selected;
+                await openFind();
+                find(false);
+              },
+            },
+            "separator" as const,
+          ]
+        : []),
+      { label: "Zoom in", shortcut: "Ctrl+=", onSelect: () => zoomBy(1) },
+      { label: "Zoom out", shortcut: "Ctrl+-", onSelect: () => zoomBy(-1) },
+      {
+        label: "Zoom",
+        submenu: zoomPresets.map((z) => ({ label: z.label + (scalePreset === z.value ? "  ✓" : ""), onSelect: () => setZoom(z.value) })),
+      },
+      "separator",
+      { label: "Rotate", onSelect: rotate },
+      { label: presenting ? "Stop presenting" : "Present", shortcut: "Ctrl+L", onSelect: () => togglePresentation() },
+      { label: "Print…", shortcut: "Ctrl+P", onSelect: () => print() },
+      "separator",
+      ...(file.path ? [{ label: "Show in folder", onSelect: () => showInFolder(file.path).catch((err) => onError(String(err))) }] : []),
+    ]);
+  }
   let withdrawDriver: (() => void) | undefined;
 
   /** Opens (or reopens) the file in the viewer. */
@@ -356,6 +397,18 @@
     return String((err as Error)?.message ?? err);
   }
 
+  const fitted = (value: string) => zoomPresets.some((z) => z.value === value);
+
+  /** The zoom to open at, from a saved position. Before 1.1, zooms other than the fitted ones
+   *  were saved in percent; ones at or past PDF.js's largest (1000%) came from reading those as
+   *  factors, so they open fitted instead. */
+  function savedZoom(p: Position): string {
+    if (p.zoom && p.zoom >= 0.1 && p.zoom <= 10) return String(p.zoom);
+    if (typeof p.scale === "string" && fitted(p.scale)) return p.scale;
+    const legacy = Number(p.scale) / 100;
+    return legacy >= 0.1 && legacy < 10 ? String(legacy) : "auto";
+  }
+
   function listen(started: number) {
     if (!bus || !viewer) return;
     let first = true;
@@ -366,7 +419,7 @@
         if (initial.scrollMode !== undefined) v.scrollMode = initial.scrollMode;
         if (initial.spreadMode !== undefined) v.spreadMode = initial.spreadMode;
         if (initial.rotation) v.pagesRotation = initial.rotation;
-        v.currentScaleValue = String(initial.scale ?? "auto");
+        v.currentScaleValue = savedZoom(initial);
         const pageNumber = Math.min(Math.max(1, initial.page || 1), v.pagesCount);
         if (initial.top !== undefined || initial.left !== undefined) {
           v.scrollPageIntoView({ pageNumber, destArray: [null, { name: "XYZ" }, initial.left ?? null, initial.top ?? null, null] });
@@ -385,7 +438,9 @@
         here = {
           page: location.pageNumber,
           fraction: pageCount > 1 ? (location.pageNumber - 1) / (pageCount - 1) : 1,
-          scale: scalePreset && scalePreset !== "custom" && isNaN(Number(scalePreset)) ? scalePreset : location.scale,
+          // A fitted zoom is kept by name, so it fits again; any other as a factor. (PDF.js's
+          // `location.scale` is in percent, which is not what `currentScaleValue` takes.)
+          ...(fitted(scalePreset) ? { scale: scalePreset } : { zoom: Math.round(viewer!.currentScale * 10000) / 10000 }),
           top: Math.round(location.top),
           left: Math.round(location.left),
           rotation: location.rotation,
@@ -412,6 +467,12 @@
     bus.on("scrollmodechanged", ({ mode }: { mode: number }) => (scrollMode = mode));
     bus.on("spreadmodechanged", ({ mode }: { mode: number }) => (spreadMode = mode));
     bus.on("annotationeditormodechanged", ({ mode }: { mode: number }) => (editorMode = mode));
+    bus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: { highlightSelection(how?: string): void } }) => (editorManager = uiManager));
+    // PDF.js asks the app to switch tools when it makes an annotation itself (Highlight from the
+    // menu); the highlight is added once the mode has changed.
+    bus.on("showannotationeditorui", ({ mode }: { mode: number }) => {
+      if (viewer) viewer.annotationEditorMode = { mode };
+    });
     bus.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
       matches = matchesCount;
     });
@@ -892,7 +953,7 @@
 
     <div class="stage">
       <!-- PDF.js needs an absolutely positioned, scrolling container with the viewer inside. -->
-      <div class="container" bind:this={container} tabindex="-1" {onwheel} onclick={presentClick} onpointermove={wakePointer} role="presentation">
+      <div class="container" bind:this={container} tabindex="-1" {onwheel} onclick={presentClick} onpointermove={wakePointer} oncontextmenu={pageMenu} role="presentation">
         <div class="pdfViewer"></div>
       </div>
       {#if loading && !failed}

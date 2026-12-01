@@ -4,6 +4,7 @@ pub mod db;
 pub mod error;
 pub mod files;
 pub mod state;
+pub mod window;
 
 use state::AppState;
 use std::sync::OnceLock;
@@ -33,16 +34,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        // Reopens the window where it was: size, position, and maximized or not.
-        .plugin(
-            tauri_plugin_window_state::Builder::default()
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
-                )
-                .build(),
-        )
         // Open documents, at http://expedite.localhost/<id>, with range requests (see files.rs).
         .register_asynchronous_uri_scheme_protocol("expedite", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -66,6 +57,12 @@ pub fn run() {
                 ),
             };
             let conn = db::open(&data_dir.join("expedite.db"))?;
+            // The window reopens where it was (see window.rs). Before 1.1 that was kept in the
+            // config folder; it is read from there once, except when trying a build.
+            if let Some(main) = app.get_webview_window("main") {
+                let legacy = std::env::var_os("EXPEDITE_DATA_DIR").is_none().then(|| app.path().app_config_dir().ok()).flatten();
+                window::restore(&main, &data_dir, legacy);
+            }
             app.manage(AppState::new(conn, data_dir, cache_dir));
             Ok(())
         })
@@ -102,6 +99,8 @@ pub fn run() {
             commands::file_types,
             commands::set_file_type,
             commands::open_default_apps,
+            commands::show_in_folder,
+            commands::save_window_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Expedite");

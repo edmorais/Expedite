@@ -23,7 +23,7 @@ The fonts are packaged by [Fontsource](https://fontsource.org).
 
 These are compiled into Expedite. Each is under a permissive license (MIT, Apache 2.0, or both):
 
-- [Tauri](https://tauri.app) and its opener, window-state, single-instance, updater and process plugins; [rfd](https://github.com/PolyMeilex/rfd) for dialogs; [winreg](https://github.com/gentoo90/winreg-rs) and [windows-sys](https://github.com/microsoft/windows-rs) for Windows integration; [xxhash-rust](https://github.com/DoumanAsh/xxhash-rust) (BSL 1.0) for fingerprints
+- [Tauri](https://tauri.app) and its opener, single-instance, updater and process plugins; [rfd](https://github.com/PolyMeilex/rfd) for dialogs; [winreg](https://github.com/gentoo90/winreg-rs) and [windows-sys](https://github.com/microsoft/windows-rs) for Windows integration; [xxhash-rust](https://github.com/DoumanAsh/xxhash-rust) (BSL 1.0) for fingerprints
 - [Svelte](https://svelte.dev) and [SvelteKit](https://svelte.dev/docs/kit)
 - [rusqlite](https://github.com/rusqlite/rusqlite), [serde](https://serde.rs) and [thiserror](https://github.com/dtolnay/thiserror)
 

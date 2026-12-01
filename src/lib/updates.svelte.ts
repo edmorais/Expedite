@@ -71,6 +71,12 @@ export async function checkForUpdates() {
 /** Downloads and installs the update, then restarts Expedite. */
 export async function installUpdate() {
   if (!pending) return;
+  // Installing closes Expedite: unsaved annotations are asked about, and the layout and
+  // positions saved, first.
+  const { flushSave, settleAll } = await import("./layout.svelte.ts");
+  const { flushPositions } = await import("./history.svelte.ts");
+  if (!(await settleAll())) return;
+  await Promise.all([flushSave(), flushPositions()]);
   updates.status = "downloading";
   updates.progress = 0;
   let total = 0;

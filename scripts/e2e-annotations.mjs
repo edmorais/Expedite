@@ -141,7 +141,7 @@ try {
   let blue = null;
   for (const dy of [0.2, 0.3, 0.4, 0.5]) {
     const y = book.y + book.h * dy;
-    await drag(book.x + book.w * 0.12, y, book.x + book.w * 0.42, y);
+    await drag(book.x + book.w * 0.26, y, book.x + book.w * 0.36, y);
     await sleep(700);
     blue = await rectOf(`.selbar button[aria-label="Highlight blue"]`);
     if (blue) break;

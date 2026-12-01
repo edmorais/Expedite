@@ -4,7 +4,7 @@
   // hidden a long time. Tabs never shown yet load when first shown.
   import Icon from "#lib/components/Icon.svelte";
   import type { DocFile } from "#lib/documents.ts";
-  import { closeTab, findTab, layout, presentation, registerDriver, registerSaver, setModified, setPanels, setPosition, type Pane } from "#lib/layout.svelte.ts";
+  import { MAX_PANES, split, closeTab, findTab, layout, presentation, registerDriver, registerSaver, setModified, setPanels, setPosition, type Pane } from "#lib/layout.svelte.ts";
   import { notify } from "#lib/notices.svelte.ts";
   import { needsCover, saveCover, setDocumentInfo } from "#lib/history.svelte.ts";
   import type { LoadedInfo } from "./loaded.ts";
@@ -58,7 +58,17 @@
       {#if shown || tab.loaded}
         <div class="view" class:hidden={!shown} role="tabpanel">
           {#if tab.kind === "start"}
-            <StartPage onOpen={() => onOpen(pane.id)} onOpenPath={(path) => onOpenPath(path, pane.id)} visible={shown} />
+            <StartPage
+              onOpen={() => onOpen(pane.id)}
+              onOpenPath={(path) => onOpenPath(path, pane.id)}
+              onOpenPathBeside={layout.panes.length < MAX_PANES
+                ? (path) => {
+                    const beside = split(pane.id, 1);
+                    if (beside) onOpenPath(path, beside.id);
+                  }
+                : undefined}
+              visible={shown}
+            />
           {:else if tab.missing || !tab.file}
             <div class="message">
               <Icon name="alert" size={20} />

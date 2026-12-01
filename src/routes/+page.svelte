@@ -18,6 +18,7 @@
     togglePresentation,
     requestCloseTab,
     settleAll,
+    flushSave,
     cycleTab,
     focusPane,
     focusedPane,
@@ -34,11 +35,13 @@
   } from "#lib/layout.svelte.ts";
   import TitleBar from "#lib/components/TitleBar.svelte";
   import type { MenuItem } from "#lib/components/AppMenu.svelte";
-  import { history, refreshHistory } from "#lib/history.svelte.ts";
+  import { flushPositions, history, refreshHistory } from "#lib/history.svelte.ts";
   import AppSettings from "#lib/components/AppSettings.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import Workspace from "#lib/workspace/Workspace.svelte";
   import { notices } from "#lib/notices.svelte.ts";
+  import ContextMenu from "#lib/components/ContextMenu.svelte";
+  import { isEditable } from "#lib/contextmenu.svelte.ts";
 
   let version = $state("");
   let showSettings = $state(false);
@@ -229,14 +232,17 @@
           }
         }),
       );
-      // Closing the window asks about unsaved annotations first.
+      // Closing the window asks about unsaved annotations first, then saves where each document
+      // stands and the layout, which are otherwise saved a moment after they change.
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
       unlisten.push(
         await win.onCloseRequested(async (event) => {
-          if (!layout.panes.some((p) => p.tabs.some((t) => t.modified))) return;
           event.preventDefault();
-          if (await settleAll()) await win.destroy();
+          if (!(await settleAll())) return;
+          const saved = Promise.all([flushPositions(), flushSave()]);
+          await Promise.race([saved, new Promise((r) => setTimeout(r, 1500))]);
+          await win.destroy();
         }),
       );
       // Files opened while Expedite runs: Windows starts a second Expedite, which hands them over.
@@ -342,7 +348,15 @@
   }
 </script>
 
-<svelte:window {onkeydown} {onkeyup} />
+<!-- The browser's own right-click menu (Back, Reload, Save as…) never shows; parts of the app
+     open their own (ContextMenu). Text fields keep theirs, for Cut, Copy and Paste. -->
+<svelte:window
+  {onkeydown}
+  {onkeyup}
+  oncontextmenu={(e) => {
+    if (!e.defaultPrevented && !isEditable(e.target)) e.preventDefault();
+  }}
+/>
 
 <div class="app" class:presenting={!!presentation.tabId}>
   <TitleBar {title} {menu} bind:menuOpen onMenuOpening={menuOpening} />
@@ -393,6 +407,7 @@
     {/if}
   </main>
 
+  <ContextMenu />
   {#if modal.open > 0}<div class="modal-backdrop"></div>{/if}
   {#if showSettings}
     <AppSettings {version} initialPage={settingsPage} onClose={() => (showSettings = false)} onError={showError} />

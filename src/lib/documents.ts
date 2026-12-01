@@ -132,3 +132,8 @@ export async function launchFiles(): Promise<Opened> {
   if (!inTauri) return { files: [], errors: [] };
   return wrap(await invoke("launch_files"));
 }
+
+/** Opens File Explorer at a file, with the file selected. */
+export async function showInFolder(path: string): Promise<void> {
+  if (inTauri && path) await invoke("show_in_folder", { path });
+}

@@ -25,6 +25,8 @@
     type NoteColor,
   } from "./notes.ts";
   import { notify } from "#lib/notices.svelte.ts";
+  import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
+  import { showInFolder } from "#lib/documents.ts";
   import { togglePresentation, type ViewPanels } from "#lib/layout.svelte.ts";
 
   let {
@@ -80,7 +82,11 @@
   let rtl = $state(false);
   let location: Relocation | null = $state.raw(null);
   let marks: number[] = $state([]);
-  let zoom = $state("fit-page");
+  // Fixed-layout books (comics, picture books) zoom; it is kept with the position.
+  const zooms = ["fit-page", "fit-width", "1"];
+  const startZoom = untrack(() => initial?.scale);
+  let zoom = $state(typeof startZoom === "string" && zooms.includes(startZoom) ? startZoom : "fit-page");
+  const here = (cfi: string, fraction: number): Position => (fixed ? { cfi, fraction, scale: zoom } : { cfi, fraction });
 
   // Search results are not kept, so the sidebar comes back on the contents.
   const startPanels = untrack(() => panels);
@@ -133,7 +139,7 @@
       el.addEventListener("relocate", (e) => {
         const detail = (e as CustomEvent<Relocation>).detail;
         location = detail;
-        if (!loading) onPosition?.({ cfi: detail.cfi, fraction: detail.fraction });
+        if (!loading) onPosition?.(here(detail.cfi, detail.fraction));
       });
       el.addEventListener("load", (e) => {
         const { doc, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail;
@@ -248,7 +254,72 @@
       selection = null;
     });
     // Selecting text offers to highlight it.
-    doc.addEventListener("pointerup", () => setTimeout(() => checkSelection(doc, index), 0));
+    doc.addEventListener("pointerup", (e) => {
+      if (e.button === 0) setTimeout(() => checkSelection(doc, index), 0);
+    });
+    doc.addEventListener("contextmenu", (e) => bookMenu(e, doc, index));
+  }
+
+  /** The right-click menu inside the book (its iframe), placed where the pointer is. */
+  function bookMenu(event: MouseEvent, doc: Document, index: number) {
+    event.preventDefault();
+    onFocus?.();
+    const frame = (doc.defaultView?.frameElement as HTMLElement | null)?.getBoundingClientRect();
+    const x = (frame?.left ?? 0) + event.clientX;
+    const y = (frame?.top ?? 0) + event.clientY;
+    const sel = doc.getSelection();
+    const range = sel && !sel.isCollapsed && sel.toString().trim() ? sel.getRangeAt(0) : null;
+    const selected = range ? range.toString().replace(/\s+/g, " ").trim() : "";
+    const short = selected.length > 32 ? selected.slice(0, 30).trimEnd() + "…" : selected;
+    const keep = () => {
+      if (range) selection = { index, range, ...spotOf(range) };
+    };
+    openContextMenu(x, y, [
+      ...(range && !fixed
+        ? [
+            { label: "Copy", shortcut: "Ctrl+C", onSelect: () => copyText(selected) },
+            {
+              label: "Highlight",
+              submenu: NOTE_COLORS.map((c) => ({
+                label: c.label,
+                onSelect: () => {
+                  keep();
+                  highlight(c.id);
+                },
+              })),
+            },
+            {
+              label: "Add a note",
+              onSelect: () => {
+                keep();
+                highlight("yellow", true);
+              },
+            },
+            {
+              label: `Find “${short}”`,
+              onSelect: async () => {
+                query = selected;
+                await openFind();
+                runSearch();
+              },
+            },
+            "separator" as const,
+          ]
+        : range
+          ? [{ label: "Copy", shortcut: "Ctrl+C", onSelect: () => copyText(selected) }, "separator" as const]
+          : []),
+      ...(!fixed
+        ? [
+            { label: "Larger text", shortcut: "Ctrl+=", onSelect: () => setBookPrefs({ size: Math.min(250, bookPrefs.size + 10) }) },
+            { label: "Smaller text", shortcut: "Ctrl+-", onSelect: () => setBookPrefs({ size: Math.max(60, bookPrefs.size - 10) }) },
+            "separator" as const,
+          ]
+        : []),
+      { label: presenting ? "Stop presenting" : "Present", shortcut: "Ctrl+L", onSelect: () => togglePresentation() },
+      { label: "Notes", onSelect: () => (notesOpen = true) },
+      "separator",
+      ...(file.path ? [{ label: "Show in folder", onSelect: () => showInFolder(file.path).catch((err) => onError(String(err))) }] : []),
+    ]);
   }
 
   // Highlights and notes
@@ -353,6 +424,21 @@
     }
   }
 
+  function noteMenu(event: MouseEvent, n: Note) {
+    event.preventDefault();
+    const edit = async () => {
+      await view?.goTo(n.cfi);
+      openEditor(n, { x: stage.clientWidth / 2, top: stage.clientHeight / 3, bottom: stage.clientHeight / 3 });
+    };
+    openContextMenu(event.clientX, event.clientY, [
+      { label: "Go to highlight", onSelect: () => view?.goTo(n.cfi) },
+      { label: n.note ? "Edit note" : "Add a note", onSelect: edit },
+      { label: "Copy text", onSelect: () => copyText(n.quote + (n.note ? `\n\n${n.note}` : "")) },
+      "separator",
+      { label: "Delete highlight", onSelect: () => removeNote(n) },
+    ]);
+  }
+
   /** Notes grouped by chapter, in reading order. */
   let noteGroups = $derived.by(() => {
     const groups: { chapter: string; notes: Note[] }[] = [];
@@ -400,7 +486,10 @@
 
   $effect(() => {
     void zoom;
-    if (view && fixed) applyLayout();
+    if (!view || !fixed) return;
+    applyLayout();
+    const at = untrack(() => location);
+    if (at?.cfi && !untrack(() => loading)) onPosition?.(here(at.cfi, at.fraction));
   });
 
   // Navigation
@@ -784,7 +873,7 @@
             {#each noteGroups as group, g (g)}
               <div class="group-label">{group.chapter}</div>
               {#each group.notes as n (n.id)}
-                <div class="note-item" style:--note={colorHex(n.color)}>
+                <div class="note-item" style:--note={colorHex(n.color)} role="listitem" oncontextmenu={(e) => noteMenu(e, n)}>
                   <button class="note-go" onclick={() => view?.goTo(n.cfi)}>
                     <span class="quote">{n.quote}</span>
                     {#if n.note}<span class="note-text">{n.note}</span>{/if}

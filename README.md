@@ -12,9 +12,10 @@ Expedite opens PDFs and e-books in tabs, shows two or three of them side by side
 
 - **PDFs and e-books.** PDF, EPUB, MOBI, AZW3 (Kindle), FB2, FBZ and CBZ (comics). PDFs open with Mozilla PDF.js, the reader inside Firefox; e-books with foliate-js.
 - **Fast.** A PDF shows its first page in a fraction of a second, even a very large one: Expedite reads only the parts of the file it needs.
-- **Tabs.** Open as many documents as you like. Drag tabs to reorder them.
+- **Tabs.** Open as many documents as you like. Drag tabs to reorder them; middle-click a tab to close it.
+- **Right-click menus.** Right-click a tab, a page, a note or a recent file for what you can do with it: copy, highlight or find the selected text, zoom, present, print, show the file in File Explorer, and more.
 - **Side by side.** Split the window into two or three panes, each with its own tabs. Drag a tab to a pane's edge to make a new pane. Link the panes so they scroll together, by page or by position.
-- **Where you stopped.** Every document reopens at the place you left it, even after you rename or move it. Your tabs, panes and open sidebars come back when you start Expedite, and opening a file that is already open shows its tab.
+- **Where you stopped.** Every document reopens at the place you left it, at the same zoom, even after you rename or move it. Your tabs, panes, open sidebars and linked scrolling come back when you start Expedite, in a window of the same size and place. Opening a file that is already open shows its tab.
 - **Recent files.** A new tab shows the documents you opened, with their covers. Pin the ones you use most.
 - **Search and contents.** Find text in a PDF or a whole book. Go to any chapter from the outline or the table of contents.
 - **Presenting.** Press **Ctrl+L** to show a document full screen, one page at a time on black. Click, or use the arrow keys or Space, to turn pages; Escape stops.

@@ -449,3 +449,21 @@ pub fn open_default_apps(app: tauri::AppHandle) -> Result<()> {
         .open_url(format!("ms-settings:defaultapps?registeredAppUser={}", crate::assoc::APP_NAME), None::<&str>)
         .map_err(|e| crate::error::Error::msg(format!("Could not open Windows' Default apps: {e}")))
 }
+
+/// Saves where the window is now; it is also saved when it closes (see window.rs).
+#[tauri::command]
+pub fn save_window_state(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(keeper) = app.try_state::<crate::window::WindowKeeper>() {
+        keeper.save();
+    }
+}
+
+/// Opens File Explorer at a file, with the file selected.
+#[tauri::command]
+pub fn show_in_folder(app: tauri::AppHandle, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|e| crate::error::Error::msg(format!("Could not show {path} in File Explorer: {e}")))
+}
