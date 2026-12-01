@@ -57,7 +57,7 @@ export async function checkForUpdates() {
     if (update) {
       pending = update;
       updates.version = update.version;
-      updates.notes = update.body ?? "";
+      updates.notes = summary(update.body ?? "");
       updates.status = "available";
     } else {
       updates.status = "none";
@@ -66,6 +66,14 @@ export async function checkForUpdates() {
     updates.status = "error";
     updates.error = String(err);
   }
+}
+
+/** The first line of a release's notes, a one-sentence summary, without Markdown. */
+function summary(notes: string): string {
+  const first = notes.trim().split(/\n\s*\n/)[0] ?? "";
+  const text = first.replace(/^[#>*\-\s]+/, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  // Releases before 1.1.1 started with how to install, which says nothing here.
+  return /^Download /.test(text) ? "" : text;
 }
 
 /** Downloads and installs the update, then restarts Expedite. */

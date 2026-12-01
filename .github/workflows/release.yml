@@ -23,6 +23,17 @@ jobs:
             throw "Tag ${{ github.ref_name }} does not match the version in tauri.conf.json ($version)."
           }
 
+      # docs/releases/<version>.md, with how to install; there must be one.
+      - name: Read the release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<EXPEDITE_NOTES'
+            node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}"
+            echo 'EXPEDITE_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
@@ -53,10 +64,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Expedite ${{ github.ref_name }}
-          releaseBody: |
-            Download `Expedite_…_x64-setup.exe` below and run it. Expedite installs for your user account only.
-
-            If you already have Expedite, it offers this update by itself.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           uploadUpdaterJson: true

@@ -125,7 +125,8 @@ The installer is written to `src-tauri/target/release/bundle/nsis/`. GitHub Acti
 Releases are signed for the updater. The private key is `%USERPROFILE%\.tauri\expedite.key` (no password), kept out of the repository; its contents are the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Without that key, installed copies of Expedite cannot be updated, so keep a backup.
 
 1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
-2. Commit, then tag the commit with the same version and push the tag:
+2. Write the release notes in `docs/releases/<version>.md`, for the people who use Expedite. The first line is a one-sentence summary: Expedite shows it when it offers the update. The rest is a list of what is new, changed and fixed. `node scripts/release-notes.mjs <version>` shows the notes as the release will.
+3. Commit, then tag the commit with the same version and push the tag:
 
 ```powershell
 git tag v0.1.0
@@ -135,7 +136,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, runs the checks, builds and signs Expedite, and publishes a GitHub Release with the installer and `latest.json`.
+The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version and that the release notes exist, runs the checks, builds and signs Expedite, and publishes a GitHub Release with the notes, the installer and `latest.json`. Changing notes in `docs/releases` later puts them on releases already published (`.github/workflows/release-notes.yml`).
 
 ## License
 

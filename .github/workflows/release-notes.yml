@@ -1,0 +1,33 @@
+name: Release notes
+
+# Changing the notes in docs/releases puts them on the GitHub Releases that already exist. (A new
+# release takes its notes when the Release workflow publishes it.)
+on:
+  push:
+    branches: [main]
+    paths: ["docs/releases/*.md", "scripts/release-notes.mjs"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Update the releases' notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for file in docs/releases/*.md; do
+            version=$(basename "$file" .md)
+            if ! gh release view "v$version" > /dev/null 2>&1; then
+              echo "v$version: no release yet"
+              continue
+            fi
+            node scripts/release-notes.mjs "$version" > body.md
+            gh release edit "v$version" --notes-file body.md
+            echo "v$version: notes updated"
+          done
