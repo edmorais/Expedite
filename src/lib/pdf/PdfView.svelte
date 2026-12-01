@@ -694,14 +694,13 @@
     });
   }
 
-  // Annotation tools (PDF.js's editor). Saving them comes in M5.
+  // Annotation tools (PDF.js's editor). PDF.js's image tool is left out: it did nothing here.
 
   const tools: { id: keyof Pdfjs["lib"]["AnnotationEditorType"]; label: string; icon: IconName }[] = [
     { id: "NONE", label: "Select", icon: "pointer" },
     { id: "HIGHLIGHT", label: "Highlight", icon: "highlighter" },
     { id: "FREETEXT", label: "Text", icon: "text" },
     { id: "INK", label: "Draw", icon: "draw" },
-    { id: "STAMP", label: "Image", icon: "image" },
   ];
 
   function setTool(id: keyof Pdfjs["lib"]["AnnotationEditorType"]) {
