@@ -16,6 +16,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
   import { printPdf } from "./print.ts";
+  import { LASER_CURSOR } from "#lib/laser.ts";
+  import { HIGHLIGHT_COLORS, INK_COLORS, setToolColor, toolColors, type ToolColors } from "./tools.svelte.ts";
   import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
   import { showInFolder } from "#lib/documents.ts";
   import { pdfPageColors, pdfPageMode } from "#lib/pages.svelte.ts";
@@ -178,7 +180,31 @@
   });
 
   let withdrawSaver: (() => void) | undefined;
-  let editorManager: { highlightSelection(how?: string): void } | null = null;
+  interface EditorManager {
+    highlightSelection(how?: string): void;
+    updateParams(type: number, value: unknown): void;
+    readonly hasSelection: boolean;
+    unselectAll(): void;
+  }
+  let editorManager: EditorManager | null = null;
+
+  /** Sets the color the tool uses next. A selected highlight or drawing takes it too. */
+  function applyColor(tool: keyof ToolColors, color: string) {
+    const m = editorManager;
+    if (!m || !pdfjs) return;
+    const type = pdfjs.lib.AnnotationEditorParamsType[tool === "highlight" ? "HIGHLIGHT_COLOR" : "INK_COLOR"];
+    // PDF.js gives a color to the selected annotations or, with none selected, to the next ones.
+    if (m.hasSelection) {
+      m.updateParams(type, color);
+      m.unselectAll();
+    }
+    m.updateParams(type, color);
+  }
+
+  function pickColor(tool: keyof ToolColors, color: string) {
+    setToolColor(tool, color);
+    applyColor(tool, color);
+  }
 
   // The right-click menu on the pages.
   function pageMenu(event: MouseEvent) {
@@ -467,7 +493,16 @@
     bus.on("scrollmodechanged", ({ mode }: { mode: number }) => (scrollMode = mode));
     bus.on("spreadmodechanged", ({ mode }: { mode: number }) => (spreadMode = mode));
     bus.on("annotationeditormodechanged", ({ mode }: { mode: number }) => (editorMode = mode));
-    bus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: { highlightSelection(how?: string): void } }) => (editorManager = uiManager));
+    bus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: EditorManager }) => (editorManager = uiManager));
+    // The tools take their colors once PDF.js has set them up, with the first page's editor layer.
+    let colored = false;
+    bus.on("annotationeditorlayerrendered", () => {
+      if (colored || !editorManager) return;
+      colored = true;
+      if (editorManager.hasSelection) return;
+      editorManager.updateParams(pdfjs!.lib.AnnotationEditorParamsType.HIGHLIGHT_COLOR, toolColors.highlight);
+      editorManager.updateParams(pdfjs!.lib.AnnotationEditorParamsType.INK_COLOR, toolColors.ink);
+    });
     // PDF.js asks the app to switch tools when it makes an annotation itself (Highlight from the
     // menu); the highlight is added once the mode has changed.
     bus.on("showannotationeditorui", ({ mode }: { mode: number }) => {
@@ -791,7 +826,16 @@
 
 <svelte:window {onkeydown} onclick={() => (menu = null)} />
 
-<div class="reader" class:invert={pageMode === "invert"} class:presenting class:idle={presenting && pointerIdle}>
+<!-- Presenting, the pointer is a laser dot, which stays while it rests; with a drawing tool on,
+     it is the tool's pointer, hidden when it rests. -->
+<div
+  class="reader"
+  class:invert={pageMode === "invert"}
+  class:presenting
+  class:laser={presenting && editorMode <= 0}
+  class:idle={presenting && editorMode > 0 && pointerIdle}
+  style:--laser-cursor={LASER_CURSOR}
+>
   <div class="toolbar" role="toolbar" aria-label="Reader">
     <div class="group">
       <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Pages and outline" onclick={() => (sidebarOpen = !sidebarOpen)}>
@@ -883,6 +927,24 @@
         </button>
       {/each}
     </div>
+
+    {#if pdfjs && (editorMode === pdfjs.lib.AnnotationEditorType.HIGHLIGHT || editorMode === pdfjs.lib.AnnotationEditorType.INK)}
+      {@const tool = editorMode === pdfjs.lib.AnnotationEditorType.HIGHLIGHT ? "highlight" : "ink"}
+      <div class="group colors" role="radiogroup" aria-label={tool === "highlight" ? "Highlight color" : "Drawing color"}>
+        {#each tool === "highlight" ? HIGHLIGHT_COLORS : INK_COLORS as c (c.value)}
+          <button
+            class="swatch"
+            class:on={toolColors[tool] === c.value}
+            role="radio"
+            aria-checked={toolColors[tool] === c.value}
+            aria-label={c.label}
+            title={c.label}
+            style:--swatch={c.value}
+            onclick={() => pickColor(tool, c.value)}
+          ></button>
+        {/each}
+      </div>
+    {/if}
 
     <div class="spacer"></div>
 
@@ -1009,6 +1071,7 @@
   /* In narrow panes, the toolbar keeps what is used most. */
   @container (max-width: 560px) {
     .tools,
+    .colors,
     .rotate {
       display: none !important;
     }
@@ -1037,6 +1100,27 @@
     background: var(--panel);
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .swatch {
+    width: 18px;
+    height: 18px;
+    margin: 0 2px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+    border-radius: 50%;
+    background: var(--swatch);
+    box-shadow: 0 0 0 2px transparent;
+  }
+
+  .swatch:hover {
+    box-shadow: 0 0 0 2px var(--hover);
+  }
+
+  .swatch.on {
+    box-shadow:
+      0 0 0 2px var(--bg),
+      0 0 0 4px var(--accent);
   }
 
   .group {
@@ -1314,6 +1398,11 @@
 
   .presenting.idle .container {
     cursor: none;
+  }
+
+  .laser .container,
+  .laser .container :global(*) {
+    cursor: var(--laser-cursor) !important;
   }
 
   /* Invert: pages turn light-on-dark, with hues kept (images invert too). */

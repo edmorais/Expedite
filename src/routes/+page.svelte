@@ -7,6 +7,7 @@
   import { initDisplay } from "#lib/display.svelte.ts";
   import { initBookPrefs } from "#lib/books/prefs.svelte.ts";
   import { initPagePrefs } from "#lib/pages.svelte.ts";
+  import { initToolColors } from "#lib/pdf/tools.svelte.ts";
   import { initUpdates, installUpdate, updates } from "#lib/updates.svelte.ts";
   import { modal } from "#lib/modal.svelte.ts";
   import { launchFiles, openBrowserFiles, openPaths, pickFiles, takeWaitingFiles, type DocFile, type Opened } from "#lib/documents.ts";
@@ -192,6 +193,7 @@
       initDisplay(settings.display);
       initBookPrefs(settings.books);
       initPagePrefs(settings.pages);
+      initToolColors(settings.pdfTools);
       initUpdates(settings.updates);
     } catch (err) {
       showError(String(err));

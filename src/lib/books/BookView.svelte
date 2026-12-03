@@ -25,6 +25,7 @@
     type NoteColor,
   } from "./notes.ts";
   import { notify } from "#lib/notices.svelte.ts";
+  import { LASER_CURSOR, setLaser } from "#lib/laser.ts";
   import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
   import { showInFolder } from "#lib/documents.ts";
   import { togglePresentation, type ViewPanels } from "#lib/layout.svelte.ts";
@@ -258,7 +259,14 @@
       if (e.button === 0) setTimeout(() => checkSelection(doc, index), 0);
     });
     doc.addEventListener("contextmenu", (e) => bookMenu(e, doc, index));
+    if (presenting) setLaser(doc, true);
   }
+
+  // Presenting, the pointer is a laser dot, inside the book's pages too.
+  $effect(() => {
+    const on = presenting;
+    for (const { doc } of view?.renderer?.getContents?.() ?? []) setLaser(doc, on);
+  });
 
   /** The right-click menu inside the book (its iframe), placed where the pointer is. */
   function bookMenu(event: MouseEvent, doc: Document, index: number) {
@@ -634,7 +642,7 @@
 
 <svelte:window onkeydown={(e) => onkeydown(e)} onclick={() => (menu = null)} />
 
-<div class="reader" class:presenting>
+<div class="reader" class:presenting style:--laser-cursor={LASER_CURSOR}>
   <div class="toolbar" role="toolbar" aria-label="Reader">
     <div class="group">
       <button class="icon-btn" class:on={sidebarOpen} aria-label="Sidebar" title="Contents and search results" onclick={() => (sidebarOpen = !sidebarOpen)}>
@@ -1239,7 +1247,12 @@
     pointer-events: none;
   }
 
-  /* Presenting: the book alone. */
+  /* Presenting: the book alone, with a laser pointer. */
+  .presenting .stage,
+  .presenting .stage :global(*) {
+    cursor: var(--laser-cursor) !important;
+  }
+
   .presenting > .toolbar,
   .presenting > .findbar,
   .presenting > .progress,
