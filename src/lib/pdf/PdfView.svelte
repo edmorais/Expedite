@@ -17,6 +17,7 @@
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
   import { printPdf } from "./print.ts";
   import { LASER_CURSOR } from "#lib/laser.ts";
+  import { CommentManager, type CommentRequest } from "./comments.ts";
   import { HIGHLIGHT_COLORS, INK_COLORS, setToolColor, toolColors, type ToolColors } from "./tools.svelte.ts";
   import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
   import { showInFolder } from "#lib/documents.ts";
@@ -144,6 +145,8 @@
       bus = new EventBus();
       links = new PDFLinkService({ eventBus: bus });
       const findController = new PDFFindController({ eventBus: bus, linkService: links });
+      comments = new CommentManager(pdfjs.lib, (request) => openCommentBox(request));
+      comments.dialogElement = commentBoxEl ?? null;
       viewer = new PDFViewer({
         container,
         eventBus: bus,
@@ -153,6 +156,8 @@
         annotationEditorMode: pdfjs.lib.AnnotationEditorType.NONE,
         annotationEditorHighlightColors: "yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F",
         imageResourcesPath: "/pdfjs/images/",
+        // Comments on annotations (see comments.ts). PDF.js takes this option; its types omit it.
+        ...({ commentManager: comments } as object),
         removePageBorders: false,
         // In dark mode, pages may be drawn in the theme's colors (see pages.svelte.ts).
         pageColors: pdfPageColors() ?? undefined,
@@ -187,6 +192,38 @@
     unselectAll(): void;
   }
   let editorManager: EditorManager | null = null;
+
+  // The box to write a comment on an annotation in, opened from its pop-up (see comments.ts).
+  let comments: CommentManager | null = null;
+  let commentBox: (CommentRequest & { value: string; left: number; top: number }) | null = $state(null);
+  let commentBoxEl: HTMLDivElement | undefined = $state();
+  let commentInput: HTMLTextAreaElement | undefined = $state();
+
+  async function openCommentBox(request: CommentRequest | null) {
+    if (!request) {
+      commentBox = null;
+      return;
+    }
+    // By the annotation, kept inside the window.
+    const width = 320;
+    const height = Math.max(170, (request.height ?? 0) + 110);
+    const left = Math.max(8, Math.min(request.x, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(request.y, window.innerHeight - height - 8));
+    commentBox = { ...request, value: request.text, left, top };
+    await tick();
+    commentInput?.focus();
+  }
+
+  function commentKeys(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      comments?.cancel();
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (commentBox && commentBox.value !== commentBox.text) comments?.save(commentBox.value);
+    }
+  }
 
   /** Sets the color the tool uses next. A selected highlight or drawing takes it too. */
   function applyColor(tool: keyof ToolColors, color: string) {
@@ -385,8 +422,12 @@
         }[];
         for (const a of list) {
           if (!LISTED.has(a.subtype)) continue;
-          const text = (a.textContent?.join(" ") || a.overlaidText || a.contentsObj?.str || "").trim();
-          found.push({ id: a.id, page: n, subtype: a.subtype, rect: a.rect, text, author: a.titleObj?.str ?? "" });
+          const quoted = (a.textContent?.join(" ") || a.overlaidText || "").trim();
+          const contents = (a.contentsObj?.str ?? "").trim();
+          // A highlight's own text is what it marks; its contents, when different, are a comment.
+          const comment = quoted && contents !== quoted ? contents : "";
+          const text = quoted || contents;
+          found.push({ id: a.id, page: n, subtype: a.subtype, rect: a.rect, text, comment, author: a.titleObj?.str ?? "" });
         }
         if (doc !== pdf) return;
       }
@@ -637,6 +678,7 @@
 
   onDestroy(() => {
     destroyed = true;
+    comments?.destroy();
     withdrawSaver?.();
     withdrawDriver?.();
     if (viewer) viewer.setDocument(null as unknown as PDFDocumentProxy);
@@ -1029,6 +1071,37 @@
       {#if failed}
         <div class="overlay" role="alert"><Icon name="alert" /> {failed}</div>
       {/if}
+      <!-- Always in the page, as PDF.js links each Comment button to it. -->
+      <div
+        class="comment-box"
+        role="dialog"
+        aria-label={commentBox?.text ? "Edit comment" : "Add a comment"}
+        hidden={!commentBox}
+        bind:this={commentBoxEl}
+        style:left="{commentBox?.left ?? 0}px"
+        style:top="{commentBox?.top ?? 0}px"
+        style:--note={commentBox?.color ?? "var(--accent)"}
+      >
+        {#if commentBox}
+          <div class="comment-title">{commentBox.text ? "Edit comment" : "Add a comment"}</div>
+          <textarea
+            class="field"
+            bind:this={commentInput}
+            bind:value={commentBox.value}
+            placeholder="Write a comment"
+            rows="4"
+            style:height={commentBox.height ? `${Math.max(80, commentBox.height)}px` : undefined}
+            onkeydown={commentKeys}
+          ></textarea>
+          <div class="comment-actions">
+            <span class="muted hint">Ctrl+Enter to save</span>
+            <button class="btn" onclick={() => comments?.cancel()}>Cancel</button>
+            <button class="btn primary" disabled={commentBox.value === commentBox.text} onclick={() => comments?.save(commentBox!.value)}>
+              {commentBox.text ? "Save" : "Add"}
+            </button>
+          </div>
+        {/if}
+      </div>
       {#if passwordPrompt}
         <form
           class="password"
@@ -1411,6 +1484,118 @@
   }
 
   /* PDF.js's pages: a little room around them, and its page shadow in the theme's line color. */
+  /* PDF.js's pop-up on a selected annotation, and its comments, in the app's type. (Inherited
+     from the page, the line height was so tall that the pop-up's icons fell out of their buttons.) */
+  .container {
+    /* Set by Firefox's viewer.css, which Expedite does not load. */
+    --comment-edit-button-icon: url(/pdfjs/images/comment-editButton.svg);
+  }
+
+  /* A comment, in the app's colors (the background is tinted with the annotation's color). */
+  .container :global(.commentPopup) {
+    --comment-fg-color: var(--fg);
+    --comment-date-fg-color: var(--muted);
+    --comment-bg-color: var(--raised);
+    --comment-border-color: var(--line);
+    --divider-color: var(--line);
+    color: var(--fg);
+  }
+
+  /* PDF.js hides these with a class that Firefox's viewer.css styles. */
+  .container :global(:is(.commentPopup, .commentPopupButtons, .annotationCommentButton).hidden) {
+    display: none !important;
+  }
+
+  /* The comment's Edit and Delete buttons. Firefox colors them in viewer.css; without it the
+     icons vanished when pointed at. */
+  .container :global(.commentPopup) {
+    --button-comment-hover-bg: color-mix(in srgb, var(--fg) 12%, transparent);
+    --button-comment-active-bg: color-mix(in srgb, var(--fg) 20%, transparent);
+    --button-comment-hover-color: var(--fg);
+    --button-comment-active-color: var(--fg);
+  }
+
+  .container :global(.commentPopup .commentPopupButtons > button::before) {
+    background-color: var(--fg);
+  }
+
+  /* The marker by an annotation with a comment. The page under it may be white or dark (the
+     theme's), so it is a solid chip in the accent color, edged dark and ringed light to stand out on either.
+     (PDF.js tints it with the annotation's color, which faded into light pages.) */
+  .container :global(:is(.annotationLayer, .annotationEditorLayer) .annotationCommentButton) {
+    /* A dark edge shows on light pages, the light ring on dark ones. */
+    border: 1px solid rgb(0 0 0 / 0.4);
+    background-color: var(--accent) !important;
+    box-shadow:
+      0 0 0 1.5px rgb(255 255 255 / 0.75),
+      0 1px 4px rgb(0 0 0 / 0.45);
+  }
+
+  .container :global(:is(.annotationLayer, .annotationEditorLayer) .annotationCommentButton::before) {
+    background-color: var(--accent-fg) !important;
+  }
+
+  .container :global(:is(.annotationLayer, .annotationEditorLayer) .annotationCommentButton:hover) {
+    filter: brightness(1.12);
+  }
+
+  .container :global(:is(.annotationLayer, .annotationEditorLayer) .annotationCommentButton.selected) {
+    box-shadow:
+      0 0 0 1.5px rgb(255 255 255 / 0.75),
+      0 0 0 3.5px var(--accent),
+      0 1px 4px rgb(0 0 0 / 0.45);
+  }
+
+  .container :global(:is(.editToolbar, .commentPopup, .annotationCommentButton)) {
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: normal;
+  }
+
+  .comment-box {
+    position: fixed;
+    /* Above the pages and anything PDF.js puts on them. */
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 320px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--note);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  }
+
+  .comment-box[hidden] {
+    display: none;
+  }
+
+  .comment-title {
+    font-weight: 600;
+  }
+
+  .comment-box textarea {
+    height: auto;
+    min-height: 80px;
+    padding: 6px 8px;
+    resize: vertical;
+    font: inherit;
+  }
+
+  .comment-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .comment-actions .hint {
+    margin-right: auto;
+    font-size: 12px;
+  }
+
   .container :global(.pdfViewer .page) {
     border: 0;
     margin: 12px auto;

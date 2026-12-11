@@ -6,6 +6,8 @@
     /** [x1, y1, x2, y2] in PDF units. */
     rect: number[];
     text: string;
+    /** A comment on the annotation, when it is not the text itself. */
+    comment: string;
     author: string;
   }
 </script>
@@ -40,7 +42,7 @@
 {#if loading && !items}
   <p class="muted empty">Reading the annotations…</p>
 {:else if items && !items.length}
-  <p class="muted empty">This PDF has no annotations. Use the highlight, text, drawing and image tools to add some.</p>
+  <p class="muted empty">This PDF has no annotations. Use the highlight, text and drawing tools to add some.</p>
 {:else if items}
   <ul>
     {#each items as a (a.id)}
@@ -53,6 +55,7 @@
             <span class="muted page">Page {a.page}</span>
           </span>
           {#if a.text}<span class="text">{a.text}</span>{/if}
+          {#if a.comment}<span class="comment">{a.comment}</span>{/if}
           {#if a.author}<span class="muted author">{a.author}</span>{/if}
         </button>
       </li>
@@ -104,6 +107,14 @@
     line-clamp: 4;
     -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
+  }
+
+  .comment {
+    padding-left: 8px;
+    border-left: 2px solid var(--accent);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: pre-wrap;
   }
 
   .author {

@@ -1,6 +1,7 @@
 // Drives a test copy of the release app through the Chrome DevTools Protocol (WebView2's
 // remote debugging, on a local port), to check annotating and saving end to end:
-//   1. highlight text in a PDF, save with Ctrl+S, and check the file on disk;
+//   1. highlight text in a PDF, comment on it from its pop-up, save with Ctrl+S, and check the
+//      file on disk;
 //   2. highlight text in an EPUB and check the note is kept in the database.
 //
 // Needs a release build (npm run tauri build) and the test files (make-test-pdf.mjs and
@@ -101,6 +102,36 @@ try {
   await drag(line.x + 2, line.y + line.h / 2, line.x + Math.min(line.w, 300), line.y + line.h / 2);
   await sleep(800);
   results.push(`tab shows unsaved dot: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
+  // A comment, from the highlight's pop-up: select it, Comment, type, Ctrl+Enter.
+  const mark = await rectOf(`.highlightEditor`);
+  await click(mark.x + mark.w / 2, mark.y + mark.h / 2);
+  await sleep(500);
+  results.push(`pop-up buttons: ${await evaluate(`[...document.querySelectorAll('.editToolbar:not(.hidden) button')].map(b => b.title).join(', ')`)}`);
+  const commentBtn = await rectOf(`.editToolbar button.comment`);
+  await click(commentBtn.x + commentBtn.w / 2, commentBtn.y + commentBtn.h / 2);
+  await sleep(500);
+  results.push(`comment box focused: ${await evaluate(`document.activeElement?.closest('.comment-box') != null`)}`);
+  await send("Input.insertText", { text: "A comment from the test" });
+  await key("Enter", "Enter", 13, 2);
+  await sleep(500);
+  results.push(`comment marker shown: ${await evaluate(`!!document.querySelector('.annotationCommentButton')`)}`);
+  // The marker opens the comment; Edit puts the box on top of it; a click away closes it.
+  const popupShown = `(() => { const p = document.querySelector('.commentPopup'); return !!p && getComputedStyle(p).display !== 'none'; })()`;
+  const marker = await rectOf(`.annotationCommentButton`);
+  await click(marker.x + marker.w / 2, marker.y + marker.h / 2);
+  await sleep(500);
+  results.push(`comment pop-up opens from the marker: ${await evaluate(popupShown)}`);
+  const editBtn = await rectOf(`.commentPopupEdit`);
+  await click(editBtn.x + editBtn.w / 2, editBtn.y + editBtn.h / 2);
+  await sleep(500);
+  results.push(`edit box on top, pop-up closed: ${await evaluate(`(() => { const b = document.querySelector('.comment-box'); const r = b.getBoundingClientRect(); return !b.hidden && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)); })()`)}, ${!(await evaluate(popupShown))}`);
+  await key("Escape", "Escape", 27);
+  await sleep(300);
+  await click(marker.x + marker.w / 2, marker.y + marker.h / 2);
+  await sleep(500);
+  await click(tool.x - 200, tool.y + 300);
+  await sleep(400);
+  results.push(`comment pop-up closes on a click away: ${!(await evaluate(popupShown))}`);
   // Ctrl+S, with the focus in the page.
   await click(tool.x - 200, tool.y + 300);
   await key("s", "KeyS", 83, 2);
@@ -108,7 +139,7 @@ try {
   results.push(`notice: ${await evaluate(`document.querySelector('.notice')?.textContent?.trim() ?? '(none)'`)}`);
   results.push(`unsaved dot after saving: ${await evaluate(`!!document.querySelector('[data-tab].on .dot')`)}`);
   const saved = readFileSync(pdf);
-  results.push(`PDF on disk: ${before} -> ${saved.length} bytes; has a Highlight annotation: ${saved.includes("/Highlight")}`);
+  results.push(`PDF on disk: ${before} -> ${saved.length} bytes; has a Highlight annotation: ${saved.includes("/Highlight")}; has the comment: ${saved.includes("A comment from the test")}`);
   // A second highlight, saved from the app menu this time.
   const tool2 = await rectOf(`button[aria-label="Highlight"]`);
   await click(tool2.x + tool2.w / 2, tool2.y + tool2.h / 2);
@@ -132,6 +163,7 @@ try {
   await click(notesBtn.x + 10, notesBtn.y + 10);
   await sleep(1500);
   results.push(`Notes list: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel .head')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`)}`);
+  results.push(`Notes comments: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel .comment')].map(t => t.textContent.trim()).join(' | ') || '(none)'`)}`);
 
   // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
   const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
