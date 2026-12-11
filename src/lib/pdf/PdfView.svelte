@@ -159,6 +159,9 @@
         // Comments on annotations (see comments.ts). PDF.js takes this option; its types omit it.
         ...({ commentManager: comments } as object),
         removePageBorders: false,
+        // Buttons over selected text, to highlight it or comment on it (as in Billy). PDF.js reads
+        // this option, though its types leave it out.
+        ...({ enableHighlightFloatingButton: true } as object),
         // In dark mode, pages may be drawn in the theme's colors (see pages.svelte.ts).
         pageColors: pdfPageColors() ?? undefined,
       });

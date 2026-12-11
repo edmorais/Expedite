@@ -158,6 +158,16 @@ try {
   const savedTwice = readFileSync(pdf).toString("latin1");
   results.push(`after saving from the menu: ${(savedTwice.match(/\/Subtype\s*\/Highlight/g) ?? []).length} highlights in the file`);
 
+  // With the Select tool, selecting text shows the floating Comment and Highlight buttons.
+  const select = await rectOf(`[aria-label="Select"]`);
+  await click(select.x + select.w / 2, select.y + select.h / 2);
+  await sleep(400);
+  const line3 = (await evaluate(`[...document.querySelectorAll('.textLayer span')].filter(e => e.offsetParent).slice(5, 6).map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`))[0];
+  await drag(line3.x + 2, line3.y + line3.h / 2, line3.x + Math.min(line3.w, 300), line3.y + line3.h / 2);
+  await sleep(600);
+  results.push(`floating buttons on selected text: ${await evaluate(`[...document.querySelectorAll('.textLayer .editToolbar button')].map(b => b.title).join(', ') || '(none)'`)}`);
+  await click(tool.x - 200, tool.y + 300);
+  await sleep(300);
   // The Notes panel lists them, read back from the saved file.
   const notesBtn = await rectOf(`button[aria-label="Notes"]`);
   await click(notesBtn.x + 10, notesBtn.y + 10);
