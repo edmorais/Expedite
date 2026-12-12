@@ -37,7 +37,7 @@
 </script>
 
 {#if modified}
-  <p class="unsaved">You have unsaved changes. Save (Ctrl+S) to list them here.</p>
+  <p class="unsaved">Includes changes not saved yet. Save (Ctrl+S) to keep them in the file.</p>
 {/if}
 {#if loading && !items}
   <p class="muted empty">Reading the annotations…</p>

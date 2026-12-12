@@ -126,7 +126,14 @@
   let saving = $state(false);
   /** Where the reader stands; a reopened document goes back there. */
   let here: Position | undefined = untrack(() => initial);
-  let annotations: PdfAnnotation[] | null = $state(null);
+  /** The annotations saved in the file; `annotations` adds the changes not saved yet. */
+  let savedAnnotations: PdfAnnotation[] | null = $state(null);
+  /** Bumped when the annotations may have changed, to list them again. */
+  let annotationsChanged = $state(0);
+  const annotations = $derived.by(() => {
+    void annotationsChanged;
+    return withUnsaved(savedAnnotations);
+  });
   let annotationsLoading = $state(false);
 
   const zoomPresets = [
@@ -205,6 +212,7 @@
   async function openCommentBox(request: CommentRequest | null) {
     if (!request) {
       commentBox = null;
+      relist();
       return;
     }
     // By the annotation, kept inside the window.
@@ -306,13 +314,15 @@
       modified = true;
       onModified?.(true);
     };
+    watchStorage(opened);
     storage.onResetModified = () => {
       modified = false;
       onModified?.(false);
     };
     modified = false;
     onModified?.(false);
-    annotations = null;
+    savedAnnotations = null;
+    highlightTexts.clear();
     opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
     return opened;
   }
@@ -434,15 +444,128 @@
         }
         if (doc !== pdf) return;
       }
-      annotations = found;
+      savedAnnotations = found;
     } finally {
       annotationsLoading = false;
     }
   }
 
   $effect(() => {
-    if (notesOpen && annotations === null && doc) loadAnnotations();
+    if (notesOpen && savedAnnotations === null && doc) loadAnnotations();
   });
+
+  // Some changes (a color, an undo, a comment deleted) reach PDF.js's storage without a call to
+  // watch; any click or key may have made one, so the list is checked again after each.
+  $effect(() => {
+    if (!notesOpen) return;
+    // Changes made while the pane was closed.
+    untrack(() => annotationsChanged++);
+    document.addEventListener("pointerup", relist, true);
+    document.addEventListener("keyup", relist, true);
+    return () => {
+      document.removeEventListener("pointerup", relist, true);
+      document.removeEventListener("keyup", relist, true);
+      clearTimeout(relistTimer);
+    };
+  });
+
+  // Changes not saved yet: PDF.js keeps each added, changed or deleted annotation in the
+  // document's annotation storage, and gives them in the form it will save them in.
+
+  /** The text of each highlight made here, by editor id. PDF.js does not give it back. */
+  const highlightTexts = new Map<string, string>();
+  /** The selected text, while PDF.js makes a highlight of it. */
+  let highlighting: { text: string; until: number } | null = null;
+
+  interface Unsaved {
+    id?: string;
+    deleted?: boolean;
+    annotationType?: number;
+    pageIndex: number;
+    rect?: number[];
+    value?: string;
+    popup?: { contents?: string; deleted?: boolean };
+  }
+
+  /** The saved annotations with the unsaved changes applied, in page order. */
+  function withUnsaved(saved: PdfAnnotation[] | null): PdfAnnotation[] | null {
+    if (!saved || !doc || !pdfjs || !modified) return saved;
+    const map = (doc.annotationStorage as unknown as { serializable: { map?: Map<string, Unsaved> } }).serializable.map;
+    if (!map?.size) return saved;
+    const types = pdfjs.lib.AnnotationEditorType;
+    const subtypes: Record<number, string> = { [types.HIGHLIGHT]: "Highlight", [types.FREETEXT]: "FreeText", [types.INK]: "Ink", [types.STAMP]: "Stamp" };
+    const commentOf = (popup: Unsaved["popup"]) => (popup && !popup.deleted ? (popup.contents ?? "").trim() : "");
+    const removed = new Set<string>();
+    const changed = new Map<string, Unsaved>();
+    const added: PdfAnnotation[] = [];
+    for (const [key, u] of map) {
+      if (u.id) {
+        // An annotation already in the file.
+        if (u.deleted) removed.add(u.id);
+        else changed.set(u.id, u);
+        continue;
+      }
+      const subtype = u.annotationType !== undefined ? subtypes[u.annotationType] : undefined;
+      if (u.deleted || !subtype || !u.rect) continue;
+      const text = subtype === "Highlight" ? (highlightTexts.get(key) ?? "") : (u.value ?? "").trim();
+      added.push({ id: key, page: u.pageIndex + 1, subtype, rect: [...u.rect], text, comment: commentOf(u.popup), author: "" });
+    }
+    const kept = saved
+      .filter((a) => !removed.has(a.id))
+      .map((a) => {
+        const u = changed.get(a.id);
+        if (!u) return a;
+        return {
+          ...a,
+          text: a.subtype === "FreeText" && u.value !== undefined ? u.value.trim() : a.text,
+          comment: u.popup ? commentOf(u.popup) : a.comment,
+        };
+      });
+    // By page, then from the top of the page down.
+    return [...kept, ...added].sort((a, b) => a.page - b.page || b.rect[3] - a.rect[3]);
+  }
+
+  // List them again a moment after anything that may change them.
+  let relistTimer: ReturnType<typeof setTimeout> | undefined;
+  function relist() {
+    clearTimeout(relistTimer);
+    // Cheap while the pane is closed: the list is only worked out when shown.
+    relistTimer = setTimeout(() => annotationsChanged++, 150);
+  }
+
+  /** Notes the text of each new highlight, and lists the annotations again when they change. */
+  function watchEditing(uiManager: EditorManager) {
+    const m = uiManager as EditorManager & { highlightSelection: (...args: unknown[]) => void };
+    const highlightSelection = m.highlightSelection.bind(m);
+    m.highlightSelection = (...args: unknown[]) => {
+      const text = document.getSelection()?.toString().replace(/\s+/g, " ").trim() ?? "";
+      highlighting = text ? { text, until: Date.now() + 2000 } : null;
+      highlightSelection(...args);
+      relist();
+    };
+  }
+
+  function watchStorage(pdf: PDFDocumentProxy) {
+    const storage = pdf.annotationStorage as unknown as {
+      setValue: (key: string, value: unknown) => void;
+      remove: (key: string) => void;
+    };
+    const setValue = storage.setValue.bind(storage);
+    const remove = storage.remove.bind(storage);
+    storage.setValue = (key, value) => {
+      const editor = value as { annotationElementId?: string | null; constructor: { _type?: string } };
+      if (highlighting && editor?.constructor?._type === "highlight" && !editor.annotationElementId && !highlightTexts.has(key)) {
+        if (Date.now() < highlighting.until) highlightTexts.set(key, highlighting.text);
+        highlighting = null;
+      }
+      setValue(key, value);
+      relist();
+    };
+    storage.remove = (key) => {
+      remove(key);
+      relist();
+    };
+  }
 
   function goToAnnotation(a: PdfAnnotation) {
     viewer?.scrollPageIntoView({ pageNumber: a.page, destArray: [null, { name: "XYZ" }, a.rect[0] - 20, a.rect[3] + 20, null] });
@@ -537,7 +660,11 @@
     bus.on("scrollmodechanged", ({ mode }: { mode: number }) => (scrollMode = mode));
     bus.on("spreadmodechanged", ({ mode }: { mode: number }) => (spreadMode = mode));
     bus.on("annotationeditormodechanged", ({ mode }: { mode: number }) => (editorMode = mode));
-    bus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: EditorManager }) => (editorManager = uiManager));
+    bus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: EditorManager }) => {
+      editorManager = uiManager;
+      watchEditing(uiManager);
+    });
+    bus.on("annotationeditorstateschanged", relist);
     // The tools take their colors once PDF.js has set them up, with the first page's editor layer.
     let colored = false;
     bus.on("annotationeditorlayerrendered", () => {

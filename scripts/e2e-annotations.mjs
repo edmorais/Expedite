@@ -150,7 +150,7 @@ try {
   await sleep(800);
   const brand = await rectOf(`.app-menu .brand`);
   await click(brand.x + 20, brand.y + 10);
-  await sleep(400);
+  for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('.app-menu [role=menuitem]')`)); i++) await sleep(100);
   const saveItem = await evaluate(`(() => { const b = [...document.querySelectorAll('.app-menu [role=menuitem]')].find(b => b.textContent.trim().startsWith('Save') && !b.textContent.includes('copy')); const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, disabled: b.getAttribute('aria-disabled') === 'true' }; })()`);
   results.push(`menu Save enabled after a second highlight: ${!saveItem.disabled}`);
   await click(saveItem.x + 20, saveItem.y + saveItem.h / 2);
@@ -174,6 +174,24 @@ try {
   await sleep(1500);
   results.push(`Notes list: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel .head')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`)}`);
   results.push(`Notes comments: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel .comment')].map(t => t.textContent.trim()).join(' | ') || '(none)'`)}`);
+  // The Notes pane follows unsaved changes: remove a saved highlight, then add one.
+  const notesNow = `[...document.querySelectorAll('.view:not(.hidden) .notes-panel li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()).join(' | ') || '(empty)'`;
+  const hlTool = await rectOf(`button[aria-label="Highlight"]`);
+  await click(hlTool.x + hlTool.w / 2, hlTool.y + hlTool.h / 2);
+  await sleep(500);
+  const savedMark = await rectOf(`.highlightEditor`);
+  await click(savedMark.x + savedMark.w / 2, savedMark.y + savedMark.h / 2);
+  await sleep(400);
+  const trash = await rectOf(`.editToolbar:not(.hidden) .deleteButton`);
+  await click(trash.x + trash.w / 2, trash.y + trash.h / 2);
+  await sleep(600);
+  results.push(`Notes after removing a saved highlight: ${await evaluate(notesNow)}`);
+  const line4 = (await evaluate(`[...document.querySelectorAll('.textLayer span')].filter(e => e.offsetParent).slice(8, 9).map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`))[0];
+  await drag(line4.x + 2, line4.y + line4.h / 2, line4.x + Math.min(line4.w, 200), line4.y + line4.h / 2);
+  for (let i = 0; i < 30 && (await evaluate(`document.querySelectorAll('.view:not(.hidden) .notes-panel li').length`)) < 2; i++) await sleep(100);
+  results.push(`highlights on the page: ${await evaluate(`document.querySelectorAll('.highlightEditor:not(.hidden)').length`)}`);
+  results.push(`Notes after a new highlight: ${await evaluate(notesNow)}`);
+  results.push(`unsaved note shown: ${await evaluate(`!!document.querySelector('.view:not(.hidden) .notes-panel .unsaved')`)}`);
 
   // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
   const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
