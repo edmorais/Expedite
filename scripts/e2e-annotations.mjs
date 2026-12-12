@@ -193,6 +193,30 @@ try {
   results.push(`Notes after a new highlight: ${await evaluate(notesNow)}`);
   results.push(`unsaved note shown: ${await evaluate(`!!document.querySelector('.view:not(.hidden) .notes-panel .unsaved')`)}`);
 
+  // Side panels: drag their edges wider; the outline marks and follows the page being read.
+  const widthOf = (sel) => evaluate(`[...document.querySelectorAll('.view:not(.hidden) ${sel}')].find(e => e.offsetParent)?.offsetWidth ?? 0`);
+  const notesEdge = await rectOf(`.notes-panel .resizer`);
+  const notesBefore = await widthOf(".notes-panel");
+  await drag(notesEdge.x + 3, notesEdge.y + 200, notesEdge.x + 3 - 80, notesEdge.y + 200);
+  await sleep(300);
+  results.push(`Notes panel dragged wider: ${notesBefore} -> ${await widthOf(".notes-panel")}`);
+  const sideBtn = await rectOf(`button[aria-label="Sidebar"]`);
+  await click(sideBtn.x + sideBtn.w / 2, sideBtn.y + sideBtn.h / 2);
+  await sleep(500);
+  const outlineTab = await evaluate(`(() => { const b = [...document.querySelectorAll('.view:not(.hidden) .sidebar [role=tab]')].find(b => b.textContent === 'Outline' && b.offsetParent); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await click(outlineTab.x, outlineTab.y);
+  await sleep(800);
+  const currentEntry = `[...document.querySelectorAll('.view:not(.hidden) .sidebar .row.current')].map(r => r.textContent.trim()).join(',') || '(none)'`;
+  results.push(`outline entry on page 1: ${await evaluate(currentEntry)}`);
+  await evaluate(`(() => { const i = [...document.querySelectorAll('.view:not(.hidden) input[aria-label="Page number"]')].find(e => e.offsetParent); i.value = '25'; i.dispatchEvent(new Event('input', { bubbles: true })); i.form ? i.form.requestSubmit() : i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+  await sleep(1000);
+  results.push(`outline entry on page 25: ${await evaluate(currentEntry)}`);
+  const sideEdge = await rectOf(`.sidebar .resizer`);
+  const sideBefore = await widthOf(".sidebar");
+  await drag(sideEdge.x + 3, sideEdge.y + 300, sideEdge.x + 3 + 80, sideEdge.y + 300);
+  await sleep(300);
+  results.push(`sidebar dragged wider: ${sideBefore} -> ${await widthOf(".sidebar")}; corners: ${await evaluate(`getComputedStyle([...document.querySelectorAll('.view:not(.hidden) .sidebar')].find(e => e.offsetParent)).borderRadius`)}`);
+
   // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
   const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
   await click(epubTab.x + 20, epubTab.y + 10);

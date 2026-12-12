@@ -32,6 +32,9 @@ export interface ViewPanels {
   sidebar?: boolean;
   section?: string;
   notes?: boolean;
+  /** The panels' widths in this view, once resized or opened. */
+  sidebarWidth?: number;
+  notesWidth?: number;
 }
 
 export interface Tab {

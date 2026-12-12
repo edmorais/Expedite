@@ -17,7 +17,7 @@ Expedite opens PDFs and e-books in tabs, shows two or three of them side by side
 - **Side by side.** Split the window into two or three panes, each with its own tabs. Drag a tab to a pane's edge to make a new pane. Link the panes so they scroll together, by page or by position.
 - **Where you stopped.** Every document reopens at the place you left it, at the same zoom, even after you rename or move it. Your tabs, panes, open sidebars and linked scrolling come back when you start Expedite, in a window of the same size and place. Opening a file that is already open shows its tab.
 - **Recent files.** A new tab shows the documents you opened, with their covers. Pin the ones you use most.
-- **Search and contents.** Find text in a PDF or a whole book. Go to any chapter from the outline or the table of contents.
+- **Search and contents.** Find text in a PDF or a whole book. Go to any chapter from the outline or the table of contents, which follow your reading and show where you are. Drag the edge of a side panel to make it wider.
 - **Presenting.** Press **Ctrl+L** to show a document full screen, one page at a time on black, with a red laser pointer. Click, or use the arrow keys or Space, to turn pages; Escape stops.
 - **Printing.** Print a PDF, with its annotations, through the Windows print dialog.
 - **Annotations.** In PDFs, highlight, add text and draw, in the color you choose. Select text to highlight it or comment on it from the buttons that appear by it, and comment on a highlight from the pop-up that appears when you select it. Save them into the file or into a copy; other PDF readers show the comments too. In books, highlight in four colors and add notes, and export them as Markdown. Expedite never changes a book file.

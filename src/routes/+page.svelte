@@ -5,6 +5,7 @@
   import { api, inTauri } from "#lib/api.ts";
   import { applyTheme, readThemeSettings } from "#lib/theme.svelte.ts";
   import { initDisplay } from "#lib/display.svelte.ts";
+  import { initPanelWidths } from "#lib/panels.svelte.ts";
   import { initBookPrefs } from "#lib/books/prefs.svelte.ts";
   import { initPagePrefs } from "#lib/pages.svelte.ts";
   import { initToolColors } from "#lib/pdf/tools.svelte.ts";
@@ -193,6 +194,7 @@
       initDisplay(settings.display);
       initBookPrefs(settings.books);
       initPagePrefs(settings.pages);
+      initPanelWidths(settings.panels);
       initToolColors(settings.pdfTools);
       initUpdates(settings.updates);
     } catch (err) {

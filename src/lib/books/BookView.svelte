@@ -7,6 +7,8 @@
   import { inTauri } from "#lib/api.ts";
   import { currentPalette, theme } from "#lib/theme.svelte.ts";
   import Icon from "#lib/components/Icon.svelte";
+  import PanelResizer from "#lib/components/PanelResizer.svelte";
+  import { clampPanelWidth } from "#lib/panels.svelte.ts";
   import Outline, { type OutlineNode } from "#lib/pdf/Outline.svelte";
   import { loadFoliate, makeBook, metaText, type FoliateView, type Relocation, type TocItem } from "./foliate";
   import { bookCSS, bookFonts, bookPrefs, footnoteCSS, setBookPrefs } from "./prefs.svelte";
@@ -94,11 +96,27 @@
   let sidebarOpen = $state(startPanels?.sidebar ?? false);
   let sidebarTab: "contents" | "results" = $state("contents");
   let notesOpen = $state(startPanels?.notes ?? false);
+  // This view's own panel widths, so views side by side are sized apart.
+  let sidebarWidth = $state(clampPanelWidth("contents", startPanels?.sidebarWidth));
+  let notesWidth = $state(clampPanelWidth("notes", startPanels?.notesWidth));
   $effect(() => {
-    const now = { sidebar: sidebarOpen, section: "contents", notes: notesOpen };
+    const now = { sidebar: sidebarOpen, section: "contents", notes: notesOpen, sidebarWidth, notesWidth };
     untrack(() => onPanels?.(now));
   });
   let toc: OutlineNode[] = $state([]);
+  /** The contents entry for where the reader is now, as its index at each level. */
+  const tocHere = $derived.by(() => {
+    const href = location?.tocItem?.href;
+    if (!href) return undefined;
+    const find = (nodes: OutlineNode[], path: number[]): number[] | undefined => {
+      for (const [i, n] of nodes.entries()) {
+        if (n.dest === href) return [...path, i];
+        const deeper = find(n.items, [...path, i]);
+        if (deeper) return deeper;
+      }
+    };
+    return find(toc, []);
+  });
 
   let findOpen = $state(false);
   let findInput: HTMLInputElement | undefined = $state();
@@ -784,7 +802,8 @@
 
   <div class="body">
     {#if sidebarOpen}
-      <aside class="sidebar">
+      <aside class="sidebar" style:width="{sidebarWidth}px">
+        <PanelResizer panel="contents" edge="right" bind:width={sidebarWidth} />
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "contents"} class:on={sidebarTab === "contents"} onclick={() => (sidebarTab = "contents")}>Contents</button>
           <button role="tab" aria-selected={sidebarTab === "results"} class:on={sidebarTab === "results"} onclick={() => (sidebarTab = "results")}>Results{resultCount ? ` (${resultCount})` : ""}</button>
@@ -793,7 +812,7 @@
           {#if sidebarTab === "contents"}
             {#if title}<div class="book-title display">{title}</div>{/if}
             {#if toc.length}
-              <Outline items={toc} onGo={goToToc} />
+              <Outline items={toc} onGo={goToToc} current={tocHere} />
             {:else}
               <p class="muted empty">This book has no table of contents.</p>
             {/if}
@@ -868,7 +887,8 @@
     </div>
 
     {#if notesOpen}
-      <aside class="notes-panel" aria-label="Notes">
+      <aside class="notes-panel" aria-label="Notes" style:width="{notesWidth}px">
+        <PanelResizer panel="notes" edge="left" bind:width={notesWidth} />
         <header>
           <h2>Notes{#if notes.length} <span class="count">{notes.length}</span>{/if}</h2>
           {#if notes.length}
@@ -1099,12 +1119,21 @@
     min-height: 0;
   }
 
+  /* pdf_viewer.css styles a .sidebar of its own (rounded, shadowed, padded), and once a PDF is
+     open its styles apply everywhere: these undo them. */
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: none;
-    width: 240px;
+    min-width: 0;
+    max-width: 45%;
+    padding: 0;
+    border: 0;
     border-right: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
     background: var(--panel);
   }
 
@@ -1177,10 +1206,11 @@
 
   /* Notes: their own panel on the right. */
   .notes-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: none;
-    width: 260px;
+    max-width: 45%;
     border-left: 1px solid var(--line);
     background: var(--panel);
   }
@@ -1221,6 +1251,7 @@
       right: 0;
       bottom: 0;
       z-index: 8;
+      max-width: calc(100% - 48px);
       box-shadow: var(--shadow);
     }
   }

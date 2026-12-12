@@ -4,6 +4,8 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { DocFile } from "#lib/documents.ts";
   import Icon, { type IconName } from "#lib/components/Icon.svelte";
+  import PanelResizer from "#lib/components/PanelResizer.svelte";
+  import { clampPanelWidth } from "#lib/panels.svelte.ts";
   import { loadPdfjs, openPdf, type PDFDocumentProxy, type Pdfjs } from "./pdfjs";
   import Outline, { type OutlineNode } from "./Outline.svelte";
   import Thumbnails from "./Thumbnails.svelte";
@@ -104,11 +106,22 @@
   let sidebarOpen = $state(startPanels?.sidebar ?? false);
   let sidebarTab: "pages" | "outline" = $state(startPanels?.section === "outline" ? "outline" : "pages");
   let notesOpen = $state(startPanels?.notes ?? false);
+  // This view's own panel widths, so views side by side are sized apart.
+  let sidebarWidth = $state(clampPanelWidth("sidebar", startPanels?.sidebarWidth));
+  let notesWidth = $state(clampPanelWidth("notes", startPanels?.notesWidth));
   $effect(() => {
-    const now = { sidebar: sidebarOpen, section: sidebarTab, notes: notesOpen };
+    const now = { sidebar: sidebarOpen, section: sidebarTab, notes: notesOpen, sidebarWidth, notesWidth };
     untrack(() => onPanels?.(now));
   });
   let outline: OutlineNode[] = $state([]);
+  /** The page of each outline entry that has one, with its place in the tree, in outline order. */
+  let outlinePages: { path: number[]; page: number }[] = $state([]);
+  /** The outline entry for the page being read: the last one starting on it or before it. */
+  const outlineHere = $derived.by(() => {
+    let best: { path: number[]; page: number } | null = null;
+    for (const e of outlinePages) if (e.page <= page && (!best || e.page >= best.page)) best = e;
+    return best?.path;
+  });
 
   let findOpen = $state(false);
   let query = $state("");
@@ -323,7 +336,11 @@
     onModified?.(false);
     savedAnnotations = null;
     highlightTexts.clear();
-    opened.getOutline().then((items) => (outline = (items ?? []) as OutlineNode[]));
+    outlinePages = [];
+    opened.getOutline().then((items) => {
+      outline = (items ?? []) as OutlineNode[];
+      mapOutline(opened, outline);
+    });
     return opened;
   }
 
@@ -829,6 +846,32 @@
     pageInput?.blur();
   }
 
+  /** Finds the page each outline entry goes to, so the outline can follow the reading. */
+  async function mapOutline(pdf: PDFDocumentProxy, items: OutlineNode[]) {
+    const entries: { path: number[]; dest: OutlineNode["dest"] }[] = [];
+    const walk = (nodes: OutlineNode[], path: number[]) =>
+      nodes.forEach((n, i) => {
+        entries.push({ path: [...path, i], dest: n.dest });
+        walk(n.items, [...path, i]);
+      });
+    walk(items, []);
+    const pages = await Promise.all(
+      entries.map(async ({ dest }) => {
+        try {
+          const explicit = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
+          if (!Array.isArray(explicit)) return null;
+          const ref = explicit[0];
+          if (typeof ref === "number") return ref + 1;
+          return (await pdf.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0])) + 1;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    if (doc !== pdf) return;
+    outlinePages = entries.flatMap((e, n) => (pages[n] ? [{ path: e.path, page: pages[n] }] : []));
+  }
+
   function goToOutline(item: OutlineNode) {
     if (item.dest) links?.goToDestination(item.dest as string);
   }
@@ -1165,7 +1208,8 @@
 
   <div class="body">
     {#if sidebarOpen}
-      <aside class="sidebar">
+      <aside class="sidebar" style:width="{sidebarWidth}px">
+        <PanelResizer panel="sidebar" edge="right" bind:width={sidebarWidth} />
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={sidebarTab === "pages"} class:on={sidebarTab === "pages"} onclick={() => (sidebarTab = "pages")}>Pages</button>
           <button role="tab" aria-selected={sidebarTab === "outline"} class:on={sidebarTab === "outline"} onclick={() => (sidebarTab = "outline")}>Outline</button>
@@ -1175,7 +1219,7 @@
             <Thumbnails {doc} current={page} {rotation} onGo={goTo} />
           {:else if sidebarTab === "outline"}
             {#if outline.length}
-              <Outline items={outline} onGo={goToOutline} />
+              <Outline items={outline} onGo={goToOutline} current={outlineHere} />
             {:else}
               <p class="muted empty">This document has no outline.</p>
             {/if}
@@ -1249,7 +1293,8 @@
     </div>
 
     {#if notesOpen}
-      <aside class="notes-panel" aria-label="Notes">
+      <aside class="notes-panel" aria-label="Notes" style:width="{notesWidth}px">
+        <PanelResizer panel="notes" edge="left" bind:width={notesWidth} />
         <header>
           <h2>Notes{#if annotations?.length} <span class="count">{annotations.length}</span>{/if}</h2>
           <button class="icon-btn" aria-label="Close notes" title="Close" onclick={() => (notesOpen = false)}><Icon name="x" size={13} /></button>
@@ -1430,12 +1475,21 @@
     min-height: 0;
   }
 
+  /* pdf_viewer.css styles a .sidebar of its own (rounded, shadowed, padded), and once a PDF is
+     open its styles apply everywhere: these undo them. */
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: none;
-    width: 200px;
+    min-width: 0;
+    max-width: 45%;
+    padding: 0;
+    border: 0;
     border-right: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
     background: var(--panel);
   }
 
@@ -1475,10 +1529,11 @@
 
   /* Notes: their own panel on the right. */
   .notes-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: none;
-    width: 260px;
+    max-width: 45%;
     border-left: 1px solid var(--line);
     background: var(--panel);
   }
@@ -1519,6 +1574,7 @@
       right: 0;
       bottom: 0;
       z-index: 8;
+      max-width: calc(100% - 48px);
       box-shadow: var(--shadow);
     }
   }
