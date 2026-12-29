@@ -217,6 +217,33 @@ try {
   await sleep(300);
   results.push(`sidebar dragged wider: ${sideBefore} -> ${await widthOf(".sidebar")}; corners: ${await evaluate(`getComputedStyle([...document.querySelectorAll('.view:not(.hidden) .sidebar')].find(e => e.offsetParent)).borderRadius`)}`);
 
+  // A highlight across a page break: one part on each page, undone together, and saved.
+  const parts = `document.querySelectorAll('.view:not(.hidden) .page[data-page-number="25"] .highlightEditor, .view:not(.hidden) .page[data-page-number="26"] .highlightEditor').length`;
+  const across = await evaluate(`(async () => {
+    const page = (n) => [...document.querySelectorAll('.view:not(.hidden) .page[data-page-number="' + n + '"]')].find(e => e.offsetParent);
+    const c = page(26).closest('.container');
+    c.scrollTop += page(26).getBoundingClientRect().top - c.getBoundingClientRect().top - c.clientHeight / 2;
+    const lines = (n) => [...page(n).querySelectorAll('.textLayer span')].filter(e => e.textContent.trim().length > 20);
+    for (let i = 0; i < 40 && !(lines(25).length && lines(26).length); i++) await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 500));
+    const mid = (e, f) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width * f, y: r.y + r.height / 2 }; };
+    return { from: mid(lines(25).at(-1), 0.3), to: mid(lines(26)[1], 0.5) };
+  })()`);
+  const waitFor = async (expression) => {
+    for (let i = 0; i < 30 && !(await evaluate(expression)); i++) await sleep(100);
+    return evaluate(parts);
+  };
+  await drag(across.from.x, across.from.y, across.to.x, across.to.y);
+  const made = await waitFor(`${parts} === 2`);
+  await key("z", "KeyZ", 90, 2);
+  const undone = await waitFor(`${parts} === 0`);
+  await key("y", "KeyY", 89, 2);
+  results.push(`highlight across pages 25-26, undone, redone: ${made}, ${undone}, ${await waitFor(`${parts} === 2`)} parts`);
+  await key("s", "KeyS", 83, 2);
+  await sleep(2500);
+  results.push(`after saving it: ${(readFileSync(pdf).toString("latin1").match(/\/Subtype\s*\/Highlight/g) ?? []).length} highlights written`);
+  results.push(`Notes on pages 25-26: ${await evaluate(`[...document.querySelectorAll('.view:not(.hidden) .notes-panel li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()).filter(t => /Page 2[56]/.test(t)).join(' | ') || '(none)'`)}`);
+
   // 2. The EPUB: show its tab, select a line inside the book's iframe, choose blue.
   const epubTab = await rectOf(`[data-tab][title$="book.epub"]`);
   await click(epubTab.x + 20, epubTab.y + 10);

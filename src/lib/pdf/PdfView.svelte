@@ -19,6 +19,7 @@
   import AnnotationList, { type PdfAnnotation } from "./AnnotationList.svelte";
   import { printPdf } from "./print.ts";
   import { LASER_CURSOR } from "#lib/laser.ts";
+  import { highlightAcrossPages } from "./spans.ts";
   import { CommentManager, type CommentRequest } from "./comments.ts";
   import { HIGHLIGHT_COLORS, INK_COLORS, setToolColor, toolColors, type ToolColors } from "./tools.svelte.ts";
   import { copyText, openContextMenu } from "#lib/contextmenu.svelte.ts";
@@ -553,10 +554,14 @@
   /** Notes the text of each new highlight, and lists the annotations again when they change. */
   function watchEditing(uiManager: EditorManager) {
     const m = uiManager as EditorManager & { highlightSelection: (...args: unknown[]) => void };
+    const note = (selected: string) => {
+      const text = selected.replace(/\s+/g, " ").trim();
+      highlighting = text ? { text, until: Date.now() + 2000 } : null;
+    };
+    highlightAcrossPages(uiManager, pdfjs!.lib.AnnotationEditorType.HIGHLIGHT, note);
     const highlightSelection = m.highlightSelection.bind(m);
     m.highlightSelection = (...args: unknown[]) => {
-      const text = document.getSelection()?.toString().replace(/\s+/g, " ").trim() ?? "";
-      highlighting = text ? { text, until: Date.now() + 2000 } : null;
+      note(document.getSelection()?.toString() ?? "");
       highlightSelection(...args);
       relist();
     };
